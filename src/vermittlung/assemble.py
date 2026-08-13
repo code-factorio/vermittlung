@@ -67,13 +67,17 @@ def _record(obs: Observation) -> dict[str, Any]:
 
 def _enforce_budget(records: list[dict[str, Any]], char_budget: int) -> list[dict[str, Any]]:
     """Keep the newest observations; drop or shrink older payloads if over budget."""
-    encoded = [json.dumps(r, ensure_ascii=False, sort_keys=True, separators=(",", ":")) for r in records]
+    encoded = [
+        json.dumps(r, ensure_ascii=False, sort_keys=True, separators=(",", ":")) for r in records
+    ]
     total = sum(len(item) for item in encoded)
     if total <= char_budget:
         return records
     kept = list(records)
     # Drop oldest first, always keep the newest one.
-    while len(kept) > 1 and sum(len(json.dumps(r, separators=(",", ":"))) for r in kept) > char_budget:
+    while (
+        len(kept) > 1 and sum(len(json.dumps(r, separators=(",", ":"))) for r in kept) > char_budget
+    ):
         kept.pop(0)
     if kept:
         newest = kept[-1]

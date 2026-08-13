@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
+from tests.conftest import FixedClassifier, make_obs
 from vermittlung.corpus import audit_gate, replay
 from vermittlung.models import ClassificationDraft, Kind
 from vermittlung.store import Store
-
-from tests.conftest import FixedClassifier, make_obs
 
 
 def test_replay_reports_disagreement(store: Store) -> None:

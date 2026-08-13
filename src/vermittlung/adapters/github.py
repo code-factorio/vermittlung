@@ -7,6 +7,7 @@ import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
+
 import httpx
 
 from vermittlung.adapters.normalize import (
@@ -104,9 +105,7 @@ class GitHubAdapter:
             headers["Authorization"] = f"Bearer {self.token}"
         return headers
 
-    def _poll_repo(
-        self, client: httpx.Client, repo: str, since: str
-    ) -> list[IncomingObservation]:
+    def _poll_repo(self, client: httpx.Client, repo: str, since: str) -> list[IncomingObservation]:
         items: list[IncomingObservation] = []
         items.extend(self._poll_issue_comments(client, repo, since))
         items.extend(self._poll_review_comments(client, repo, since))
@@ -127,14 +126,18 @@ class GitHubAdapter:
             number = _number_from_url(issue_url)
             if number is None:
                 continue
-            is_pr = "/pulls/" in str(comment.get("html_url") or "")
+            issue = self._get_json(client, issue_url) or {
+                "number": number,
+                **(
+                    {"pull_request": {"url": comment.get("html_url")}}
+                    if _looks_like_pr(comment)
+                    else {}
+                ),
+            }
             payload = {
                 "action": "created",
                 "comment": comment,
-                "issue": {
-                    "number": number,
-                    **({"pull_request": {"url": comment.get("html_url")}} if is_pr else {}),
-                },
+                "issue": issue,
                 "repository": {"full_name": repo},
             }
             item = normalize("issue_comment", payload)
@@ -164,9 +167,7 @@ class GitHubAdapter:
                 out.append(item)
         return out
 
-    def _poll_pulls(
-        self, client: httpx.Client, repo: str, since: str
-    ) -> list[IncomingObservation]:
+    def _poll_pulls(self, client: httpx.Client, repo: str, since: str) -> list[IncomingObservation]:
         out: list[IncomingObservation] = []
         for pull in self._paginate(
             client,
@@ -226,7 +227,7 @@ class GitHubAdapter:
             response.raise_for_status()
             body = response.json()
             chunk: list[Any]
-            if list_key is not None:
+            if list_key is not None and isinstance(body, dict):
                 chunk = body.get(list_key) or []
             elif isinstance(body, list):
                 chunk = body
@@ -250,6 +251,20 @@ class GitHubAdapter:
                 ident = comment.get("id")
                 return int(ident) if ident is not None else None
         return None
+
+    def _get_json(self, client: httpx.Client, url: str) -> dict[str, Any] | None:
+        if not url:
+            return None
+        response = client.get(url, headers=self._headers())
+        if response.status_code >= 400:
+            return None
+        body = response.json()
+        return body if isinstance(body, dict) else None
+
+
+def _looks_like_pr(comment: dict[str, Any]) -> bool:
+    html = str(comment.get("html_url") or "")
+    return "/pull/" in html or "/pulls/" in html
 
 
 def normalize(event: str, payload: dict[str, Any]) -> IncomingObservation | None:
@@ -470,7 +485,11 @@ def _ref_event(event: str, payload: dict[str, Any]) -> IncomingObservation | Non
         case_key=f"{repo}:ref:{ref}",
         payload=distilled,
         has_prose=False,
-        observed_at=_when(payload.get("head_commit", {}).get("timestamp") if isinstance(payload.get("head_commit"), dict) else None),
+        observed_at=_when(
+            payload.get("head_commit", {}).get("timestamp")
+            if isinstance(payload.get("head_commit"), dict)
+            else None
+        ),
         subject=extract_subject(ref),
     )
 
@@ -518,7 +537,9 @@ def _check(event: str, payload: dict[str, Any]) -> IncomingObservation | None:
         return None
     repo = _repo(payload)
     name = str(node.get("name") or node.get("app") or event)
-    branch = str((node.get("head_branch") or (node.get("check_suite") or {}).get("head_branch") or ""))
+    branch = str(
+        node.get("head_branch") or (node.get("check_suite") or {}).get("head_branch") or ""
+    )
     conclusion = node.get("conclusion")
     distilled = {
         "event": event,

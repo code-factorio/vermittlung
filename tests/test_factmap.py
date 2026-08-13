@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from vermittlung.assemble import assemble
-from vermittlung.factmap import field_write
+from vermittlung.factmap import DEFAULT_RULES, field_write, load_rules
 from vermittlung.models import Case, Classification, Kind, Observation
 
 
@@ -48,6 +48,12 @@ def test_field_change_ignores_planner_fields() -> None:
         '{"event":"field_change","field":"priority","from":"1","to":"0"}'
     )
     assert field_write(classification, assembled) == []  # type: ignore[arg-type]
+
+
+def test_load_rules_from_json() -> None:
+    assert load_rules("") is DEFAULT_RULES
+    rules = load_rules('[{"match":{"event":"x"},"fields":{"status":"open"}}]')
+    assert rules[0].fields == {"status": "open"}
 
 
 def test_subjectless_fact_writes_nothing() -> None:

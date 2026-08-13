@@ -77,6 +77,8 @@ def _infer_event(body: dict[str, Any]) -> str:
         return "create"
     if body.get("event"):
         return str(body["event"])
+    if body.get("run_id") is not None or body.get("workflow"):
+        return "workflow_run"
     raise ValueError("cannot infer event type from delivery")
 
 

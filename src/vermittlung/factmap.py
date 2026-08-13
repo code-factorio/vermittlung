@@ -40,10 +40,7 @@ def load_rules(raw_json: str) -> tuple[FactRule, ...]:
     if not raw_json.strip():
         return DEFAULT_RULES
     data = json.loads(raw_json)
-    rules = []
-    for item in data:
-        rules.append(FactRule(match=item["match"], fields=item.get("fields") or {}))
-    return tuple(rules)
+    return tuple(FactRule(match=item["match"], fields=item.get("fields") or {}) for item in data)
 
 
 def field_write(

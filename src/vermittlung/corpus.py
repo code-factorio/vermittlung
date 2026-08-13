@@ -88,10 +88,10 @@ def report_lines(report: ReplayReport) -> list[str]:
         f"disagreements: {len(report.disagreements)}",
         f"rate: {report.rate:.4f}",
     ]
-    for item in report.disagreements:
-        lines.append(
-            f"  #{item.classification_id} case {item.case_id}: "
-            f"{item.stored_kind.value}/{item.stored_subject} -> "
-            f"{item.replayed_kind.value}/{item.replayed_subject}"
-        )
+    lines.extend(
+        f"  #{item.classification_id} case {item.case_id}: "
+        f"{item.stored_kind.value}/{item.stored_subject} -> "
+        f"{item.replayed_kind.value}/{item.replayed_subject}"
+        for item in report.disagreements
+    )
     return lines

@@ -15,7 +15,7 @@ from typing import Any
 from vermittlung import __version__
 from vermittlung.classify import build_classifier
 from vermittlung.config import Settings, load_settings
-from vermittlung.corpus import audit_gate, report_lines, replay
+from vermittlung.corpus import audit_gate, replay, report_lines
 from vermittlung.models import Kind, LabelOrigin
 from vermittlung.tick import TickDeps, build_deps, run_tick
 
@@ -89,10 +89,7 @@ def _build_parser() -> argparse.ArgumentParser:
 def cmd_tick(settings: Settings) -> int:
     deps = build_deps(settings)
     result = run_tick(deps)
-    print(
-        f"ingested {result.ingested}  classified {result.classified}  "
-        f"executed {result.executed}"
-    )
+    print(f"ingested {result.ingested}  classified {result.classified}  executed {result.executed}")
     return 0
 
 
@@ -185,7 +182,7 @@ def _webhook_server(settings: Settings, host: str, port: int) -> ThreadingHTTPSe
     deps_holder: dict[str, TickDeps] = {}
 
     class Handler(BaseHTTPRequestHandler):
-        def do_POST(self) -> None:  # noqa: N802
+        def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(length)
             source = _source_from_path(self.path)

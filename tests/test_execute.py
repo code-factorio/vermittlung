@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from tests.conftest import FakeAdapter, FakeRohrpost, RecordingDispatcher, make_obs
 from vermittlung.exceptions import PermanentEffectError, TransientEffectError
 from vermittlung.execute import Executors, execute_pending
 from vermittlung.models import (
@@ -12,8 +13,6 @@ from vermittlung.models import (
     TicketView,
 )
 from vermittlung.store import Store
-
-from tests.conftest import FakeAdapter, FakeRohrpost, RecordingDispatcher, make_obs
 
 
 def _pending(
@@ -47,7 +46,13 @@ def _pending(
 def test_mark_done_records_external_ref(store: Store, settings) -> None:
     _pending(
         store,
-        [EffectDraft(kind=EffectKind.RP_COMMENT, payload={"ticket": "FAC-gggggg", "text": "yes"}, target="t")],
+        [
+            EffectDraft(
+                kind=EffectKind.RP_COMMENT,
+                payload={"ticket": "FAC-gggggg", "text": "yes"},
+                target="t",
+            )
+        ],
     )
     rp = FakeRohrpost()
     execute_pending(
@@ -72,8 +77,14 @@ def test_permanent_failure_escalates_and_continues(store: Store, settings) -> No
     _pending(
         store,
         [
-            EffectDraft(kind=EffectKind.DISPATCH_RUNNER, payload={"ticket": "FAC-gggggg"}, target="a"),
-            EffectDraft(kind=EffectKind.RP_COMMENT, payload={"ticket": "FAC-gggggg", "text": "x"}, target="b"),
+            EffectDraft(
+                kind=EffectKind.DISPATCH_RUNNER, payload={"ticket": "FAC-gggggg"}, target="a"
+            ),
+            EffectDraft(
+                kind=EffectKind.RP_COMMENT,
+                payload={"ticket": "FAC-gggggg", "text": "x"},
+                target="b",
+            ),
         ],
     )
 
@@ -106,7 +117,13 @@ def test_permanent_failure_escalates_and_continues(store: Store, settings) -> No
 def test_transient_failure_stays_pending(store: Store, settings) -> None:
     _pending(
         store,
-        [EffectDraft(kind=EffectKind.RP_WRITE, payload={"ticket": "T", "fields": {"status": "review"}}, target="t")],
+        [
+            EffectDraft(
+                kind=EffectKind.RP_WRITE,
+                payload={"ticket": "T", "fields": {"status": "review"}},
+                target="t",
+            )
+        ],
     )
 
     class Flaky(FakeRohrpost):
@@ -148,6 +165,18 @@ def test_clear_waiting_is_noop_when_not_waiting(store: Store, settings) -> None:
         ),
     )
     assert rp.sets == []
+
+
+def test_process_dispatcher_launches_and_planner(monkeypatch) -> None:
+    from vermittlung.dispatch import ProcessDispatcher
+
+    class FakeProc:
+        pid = 99
+
+    monkeypatch.setattr("vermittlung.dispatch.subprocess.Popen", lambda *_a, **_k: FakeProc())
+    dispatcher = ProcessDispatcher(runner_cmd="true", planner_cmd="true", rohrpost=None)
+    assert dispatcher.runner("FAC-hhhhhh") == "pid:99"
+    assert dispatcher.planner({"kind": "new_work", "subject": "FAC-hhhhhh"}) == "pid:99"
 
 
 def test_runner_declines_when_in_progress(settings) -> None:

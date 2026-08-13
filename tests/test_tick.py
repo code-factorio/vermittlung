@@ -6,18 +6,15 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import FakeAdapter, FixedClassifier, make_deps, make_obs
 from vermittlung.db import TickLock
 from vermittlung.exceptions import TickLockedError
 from vermittlung.models import Kind
 from vermittlung.store import Store
 from vermittlung.tick import run_tick
 
-from tests.conftest import FakeAdapter, FixedClassifier, make_deps, make_obs
 
-
-def test_comment_produces_escalation(
-    store: Store, settings, tmp_path: Path
-) -> None:
+def test_comment_produces_escalation(store: Store, settings, tmp_path: Path) -> None:
     adapter = FakeAdapter(
         "github",
         polled=[
@@ -126,9 +123,12 @@ def test_watermark_captured_before_new_observations(store: Store, settings) -> N
 
 
 def test_tick_lock_prevents_overlap(settings, tmp_path: Path) -> None:
-    with TickLock(settings.lock_path()):
-        with pytest.raises(TickLockedError), TickLock(settings.lock_path()):
-            pass
+    with (
+        TickLock(settings.lock_path()),
+        pytest.raises(TickLockedError),
+        TickLock(settings.lock_path()),
+    ):
+        pass
 
 
 def test_webhook_and_poll_share_ingest(store: Store, settings) -> None:
@@ -142,7 +142,7 @@ def test_webhook_and_poll_share_ingest(store: Store, settings) -> None:
         classifier=FixedClassifier(kind=Kind.UNCLEAR),
     )
     run_tick(deps)
-    case_id = list(store.iter_classifications())[0].case_id
+    case_id = next(iter(store.iter_classifications())).case_id
     rows = store.observations_upto(case_id, 99)
     assert len(rows) == 1
     assert len(adapter.receive_calls) == 1

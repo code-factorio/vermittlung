@@ -76,6 +76,7 @@ docstring-code-format = true
 [tool.pytest.ini_options]
 minversion = "8.4"
 testpaths = ["tests"]
+pythonpath = ["."]
 addopts = "-ra --strict-markers --strict-config --showlocals"
 filterwarnings = ["error"]
 

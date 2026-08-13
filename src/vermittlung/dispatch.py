@@ -58,7 +58,7 @@ def _spawn(command: str, *args: str, label: str) -> str:
         raise PermanentEffectError(f"{label} command is not configured")
     argv = [*shlex.split(command), *args]
     try:
-        proc = subprocess.Popen(  # noqa: S603
+        proc = subprocess.Popen(
             argv,
             start_new_session=True,
             stdout=subprocess.DEVNULL,

@@ -13,7 +13,6 @@ from vermittlung.assemble import assemble
 from vermittlung.classify import Classifier
 from vermittlung.config import Settings
 from vermittlung.db import TickLock
-from vermittlung.dispatch import Dispatcher
 from vermittlung.escalate import FileEscalator
 from vermittlung.execute import Executors, execute_pending
 from vermittlung.factmap import FactRule, load_rules
@@ -49,7 +48,7 @@ class TickDeps:
     executors: Executors
     settings: Settings
     fact_rules: tuple[FactRule, ...]
-    ticket_lookup: "TicketLookup | None" = None
+    ticket_lookup: TicketLookup | None = None
 
 
 class TicketLookup:
@@ -83,7 +82,9 @@ def _triage(deps: TickDeps, dirty: list[DirtyCase]) -> int:
         return 0
     workers = max(1, deps.settings.classifier_concurrency)
 
-    def one(item: DirtyCase) -> tuple[DirtyCase, ClassificationDraft, ClassifierInput, list[EffectDraft]]:
+    def one(
+        item: DirtyCase,
+    ) -> tuple[DirtyCase, ClassificationDraft, ClassifierInput, list[EffectDraft]]:
         return _triage_case(deps, item)
 
     if workers == 1 or len(dirty) == 1:

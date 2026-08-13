@@ -37,7 +37,9 @@ class CIAdapter:
 
 
 def normalize_ci(event: str, payload: dict[str, Any]) -> IncomingObservation | None:
-    inner = payload.get("workflow_run") if isinstance(payload.get("workflow_run"), dict) else payload
+    inner = (
+        payload.get("workflow_run") if isinstance(payload.get("workflow_run"), dict) else payload
+    )
     repo = str(inner.get("repo") or (payload.get("repository") or {}).get("full_name") or "")
     workflow = str(inner.get("workflow") or inner.get("name") or "ci")
     run_id = inner.get("run_id") or inner.get("id")

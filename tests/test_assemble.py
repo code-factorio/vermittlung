@@ -29,6 +29,22 @@ def test_assembly_excludes_observations_above_watermark() -> None:
     assert replayed.watermark == 1
 
 
+def test_invalid_payload_is_kept_as_text() -> None:
+    case = Case(id=1, source="github", case_key="pr:1", subject=None)
+    obs = Observation(
+        id=1,
+        case_id=1,
+        source="github",
+        external_id="e1",
+        payload="not-json",
+        has_prose=True,
+        observed_at="t",
+        ingested_at="t",
+    )
+    assembled = assemble(case, 1, [obs])
+    assert assembled.observations[0]["payload"] == "not-json"
+
+
 def test_char_budget_keeps_newest() -> None:
     case = Case(id=1, source="github", case_key="pr:1", subject=None)
     observations = [_obs(i, body="n" * 200) for i in range(1, 6)]

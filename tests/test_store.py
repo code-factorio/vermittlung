@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
+from tests.conftest import make_obs
 from vermittlung.models import ClassificationDraft, EffectDraft, EffectKind, Kind
 from vermittlung.store import Store
-
-from tests.conftest import make_obs
 
 
 def test_insert_or_ignore_dedupes_overlapping_delivery(store: Store) -> None:
@@ -75,7 +74,11 @@ def test_write_triage_is_one_transaction(store: Store) -> None:
     written = store.write_triage(
         item.case.id,
         draft,
-        [EffectDraft(kind=EffectKind.ESCALATE, payload={"classification_id": 0}, target="FAC-bbbbbb")],
+        [
+            EffectDraft(
+                kind=EffectKind.ESCALATE, payload={"classification_id": 0}, target="FAC-bbbbbb"
+            )
+        ],
     )
     pending = store.pending_effects()
     assert len(pending) == 1

@@ -47,6 +47,27 @@ def test_set_includes_actor(monkeypatch) -> None:
     assert "--actor=user/vermittlung" in seen[0]
 
 
+def test_comment_and_link(monkeypatch) -> None:
+    seen: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        seen.append(cmd)
+
+        class R:
+            returncode = 0
+            stdout = '{"id":"aaaaaa"}'
+            stderr = ""
+
+        return R()
+
+    monkeypatch.setattr("vermittlung.rohrpost.subprocess.run", fake_run)
+    client = RohrpostClient()
+    assert client.comment("aaaaaa", "note") == "aaaaaa"
+    assert client.link("aaaaaa", "github", "12") == "aaaaaa"
+    assert seen[0][:3] == ["rp", "comment", "--json"]
+    assert seen[1][:3] == ["rp", "link", "--json"]
+
+
 def test_missing_binary_is_permanent(monkeypatch) -> None:
     def fake_run(cmd, **kwargs):
         raise FileNotFoundError("rp")

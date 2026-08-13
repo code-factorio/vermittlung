@@ -15,7 +15,7 @@ log = logging.getLogger(__name__)
 def ingest_all(store: Store, adapters: Mapping[str, Adapter]) -> int:
     """Webhook and sweep produce identical rows: both call Adapter then Store.ingest."""
     inserted = 0
-    for name, adapter in adapters.items():
+    for adapter in adapters.values():
         inserted += ingest_adapter(store, adapter)
     return inserted
 

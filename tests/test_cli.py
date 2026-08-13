@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
+from tests.conftest import make_obs
 from vermittlung.cli import main
 from vermittlung.models import ClassificationDraft, Kind
 from vermittlung.store import Store
-
-from tests.conftest import make_obs
 
 
 def test_tick_and_receive(tmp_path: Path, monkeypatch, capsys) -> None:
@@ -21,8 +21,12 @@ def test_tick_and_receive(tmp_path: Path, monkeypatch, capsys) -> None:
     assert "ingested" in out
 
     monkeypatch.setattr(
-        "sys.stdin.buffer",
-        type("B", (), {"read": staticmethod(lambda: b'{"event":"issue_comment","payload":{}}')})(),
+        "vermittlung.cli.sys",
+        SimpleNamespace(
+            stdin=SimpleNamespace(
+                buffer=SimpleNamespace(read=lambda: b'{"event":"issue_comment","payload":{}}')
+            )
+        ),
     )
     assert main(["receive", "--source", "github"]) == 0
     assert "queued delivery" in capsys.readouterr().out
@@ -52,6 +56,7 @@ def test_label_and_replay(tmp_path: Path, monkeypatch, capsys) -> None:
         ),
         [],
     )
+    assert main(["label", "999", "--kind", "question", "--origin", "human"]) == 1
     assert main(["label", str(written.id), "--kind", "question", "--origin", "human"]) == 0
     assert main(["replay"]) == 0
     assert main(["audit-gate"]) == 0

@@ -181,7 +181,8 @@ def test_review_thread_groups_replies() -> None:
             "repository": {"full_name": "o/r"},
         },
     )
-    assert root is not None and reply is not None
+    assert root is not None
+    assert reply is not None
     assert root.case_key == reply.case_key == "review:8:1"
 
 
@@ -190,11 +191,16 @@ def test_receive_and_poll_produce_identical_rows() -> None:
     delivery = json.dumps({"event": "issue_comment", "payload": payload}).encode()
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/issues/comments"):
+        path = request.url.path
+        if path.endswith("/issues/comments"):
             comment = dict(payload["comment"])
             comment["issue_url"] = "https://api.github.com/repos/o/r/issues/4"
             comment["html_url"] = "https://github.com/o/r/pull/4#issuecomment-11"
             return httpx.Response(200, json=[comment])
+        if path.endswith("/issues/4"):
+            return httpx.Response(200, json=payload["issue"])
+        if path.endswith("/actions/runs"):
+            return httpx.Response(200, json={"workflow_runs": []})
         return httpx.Response(200, json=[])
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
@@ -212,6 +218,73 @@ def test_receive_and_poll_produce_identical_rows() -> None:
     assert received[0].case_key == polled[0].case_key
     assert received[0].payload == polled[0].payload
     assert received[0].has_prose == polled[0].has_prose
+
+
+def test_review_push_check_and_deployment_normalize() -> None:
+    review = normalize(
+        "pull_request_review",
+        {
+            "review": {
+                "id": 3,
+                "body": "looks good FAC-eeeeee",
+                "state": "approved",
+                "user": {"login": "a"},
+                "submitted_at": "2026-08-14T00:00:00Z",
+            },
+            "pull_request": {"number": 4, "title": "x", "body": ""},
+            "repository": {"full_name": "o/r"},
+        },
+    )
+    assert review is not None
+    assert review.case_key == "pr:4"
+    assert review.has_prose is True
+    assert review.subject == "FAC-eeeeee"
+
+    push = normalize(
+        "push",
+        {
+            "ref": "refs/heads/main",
+            "after": "abc",
+            "repository": {"full_name": "o/r"},
+            "head_commit": {"timestamp": "2026-08-14T00:00:00Z"},
+        },
+    )
+    assert push is not None
+    assert push.has_prose is False
+    assert push.case_key == "o/r:ref:refs/heads/main"
+
+    check = normalize(
+        "check_suite",
+        {
+            "check_suite": {
+                "id": 9,
+                "head_branch": "main",
+                "conclusion": "success",
+                "status": "completed",
+                "completed_at": "2026-08-14T00:00:00Z",
+            },
+            "repository": {"full_name": "o/r"},
+        },
+    )
+    assert check is not None
+    assert check.has_prose is False
+
+    deploy = normalize(
+        "deployment_status",
+        {
+            "deployment_status": {
+                "id": 2,
+                "environment": "prod",
+                "state": "success",
+                "created_at": "2026-08-14T00:00:00Z",
+            },
+            "deployment": {"environment": "prod"},
+            "repository": {"full_name": "o/r"},
+        },
+    )
+    assert deploy is not None
+    assert deploy.case_key == "o/r:deploy:prod"
+    assert normalize("sponsorship", {}) is None
 
 
 def test_post_skips_when_marker_present() -> None:
