@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import hmac
-import json
 import logging
 import sys
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from typing import Annotated, Any
 
 import typer
@@ -18,7 +16,8 @@ from vermittlung.corpus import audit_gate as run_audit_gate
 from vermittlung.corpus import replay as run_replay
 from vermittlung.corpus import report_lines
 from vermittlung.models import Kind, LabelOrigin
-from vermittlung.tick import TickDeps, build_deps, run_tick
+from vermittlung.tick import build_deps, run_tick
+from vermittlung.webhook import start_server
 
 log = logging.getLogger(__name__)
 
@@ -128,7 +127,7 @@ def cmd_serve(settings: Settings, *, listen: str | None) -> int:
     server: ThreadingHTTPServer | None = None
     if listen:
         host, _, port = listen.partition(":")
-        server = _webhook_server(settings, host or "127.0.0.1", int(port or "8080"))
+        server = start_server(settings, host or "127.0.0.1", int(port or "8080"))
         log.info("listening for webhooks on %s:%s", host or "127.0.0.1", port or "8080")
     try:
         while True:
@@ -149,6 +148,7 @@ def cmd_serve(settings: Settings, *, listen: str | None) -> int:
     finally:
         if server is not None:
             server.shutdown()
+            server.server_close()
 
 
 def cmd_receive(settings: Settings, *, source: str) -> int:
@@ -190,102 +190,6 @@ def _fail(code: int) -> None:
         raise typer.Exit(code)
 
 
-def _webhook_server(settings: Settings, host: str, port: int) -> ThreadingHTTPServer:
-    deps_holder: dict[str, TickDeps] = {}
-
-    class Handler(BaseHTTPRequestHandler):
-        def do_POST(self) -> None:
-            length = int(self.headers.get("Content-Length") or 0)
-            body = self.rfile.read(length)
-            source = _source_from_path(self.path)
-            if source is None:
-                self.send_error(404, "unknown source")
-                return
-            if source == "github" and not _valid_hmac(
-                settings.github_webhook_secret,
-                body,
-                self.headers.get("X-Hub-Signature-256") or "",
-                prefixed=True,
-            ):
-                self.send_error(401, "bad signature")
-                return
-            if source == "jira" and not _valid_hmac(
-                settings.jira_webhook_secret,
-                body,
-                str(
-                    self.headers.get("X-Hub-Signature-256")
-                    or self.headers.get("X-Webhook-Secret")
-                    or ""
-                ),
-                allow_plain=True,
-            ):
-                self.send_error(401, "bad signature")
-                return
-            if source == "linear" and not _valid_hmac(
-                settings.linear_webhook_secret,
-                body,
-                str(
-                    self.headers.get("Linear-Signature")
-                    or self.headers.get("X-Hub-Signature-256")
-                    or ""
-                ),
-            ):
-                self.send_error(401, "bad signature")
-                return
-            event = self.headers.get("X-GitHub-Event")
-            if source == "github" and event:
-                wrapped = json.dumps({"event": event, "payload": json.loads(body)}).encode()
-            else:
-                wrapped = body
-            if "deps" not in deps_holder:
-                deps_holder["deps"] = build_deps(settings)
-            ident = deps_holder["deps"].store.enqueue_delivery(source, wrapped)
-            self.send_response(202)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({"id": ident}).encode())
-
-        def log_message(self, fmt: str, *args: Any) -> None:
-            log.info(fmt, *args)
-
-    server = ThreadingHTTPServer((host, port), Handler)
-    import threading
-
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    return server
-
-
-def _source_from_path(path: str) -> str | None:
-    if path.rstrip("/") in {"/webhook/github", "/github"}:
-        return "github"
-    if path.rstrip("/") in {"/webhook/ci", "/ci"}:
-        return "ci"
-    if path.rstrip("/") in {"/webhook/jira", "/jira"}:
-        return "jira"
-    if path.rstrip("/") in {"/webhook/linear", "/linear"}:
-        return "linear"
-    return None
-
-
 def _print_report(settings: Settings, run: Any) -> None:
     deps = build_deps(settings)
     print("\n".join(report_lines(run(deps.store, deps.classifier))))
-
-
-def _valid_hmac(
-    secret: str | None,
-    body: bytes,
-    supplied: str,
-    *,
-    prefixed: bool = False,
-    allow_plain: bool = False,
-) -> bool:
-    if not secret:
-        return True
-    digest = hmac.new(secret.encode(), body, "sha256").hexdigest()
-    if prefixed or supplied.startswith("sha256="):
-        return hmac.compare_digest(supplied, f"sha256={digest}")
-    if allow_plain:
-        return hmac.compare_digest(supplied, secret)
-    return hmac.compare_digest(supplied, digest)

@@ -35,21 +35,21 @@ def test_valid_hmac() -> None:
 
 def test_unknown_path_is_404(settings: Settings) -> None:
     with _listening(settings) as server:
-        response = _post(server, "/nope", b"{}")
-        assert response.status == 404
+        status, _body = _post(server, "/nope", b"{}")
+        assert status == 404
 
 
 def test_github_delivery_queues(settings: Settings) -> None:
     body = b'{"action":"created"}'
     with _listening(settings) as server:
-        response = _post(
+        status, payload = _post(
             server,
             "/webhook/github",
             body,
             {"X-GitHub-Event": "issue_comment"},
         )
-        assert response.status == 202
-        ident = json.loads(response.read())["id"]
+        assert status == 202
+        ident = json.loads(payload)["id"]
     queued = Store(settings.database).drain_deliveries("github")
     assert len(queued) == 1
     wrapped = json.loads(queued[0])
@@ -61,8 +61,8 @@ def test_github_delivery_queues(settings: Settings) -> None:
 def test_github_rejects_bad_signature(settings: Settings) -> None:
     locked = settings.model_copy(update={"github_webhook_secret": "s3cret"})
     with _listening(locked) as server:
-        response = _post(server, "/github", b"{}", {"X-Hub-Signature-256": "sha256=nope"})
-        assert response.status == 401
+        status, _body = _post(server, "/github", b"{}", {"X-Hub-Signature-256": "sha256=nope"})
+        assert status == 401
 
 
 @contextmanager
@@ -72,6 +72,7 @@ def _listening(settings: Settings) -> Iterator[ThreadingHTTPServer]:
         yield server
     finally:
         server.shutdown()
+        server.server_close()
 
 
 def _post(
@@ -79,8 +80,12 @@ def _post(
     path: str,
     body: bytes,
     headers: dict[str, str] | None = None,
-) -> http.client.HTTPResponse:
+) -> tuple[int, bytes]:
     host, port = server.server_address[:2]
-    conn = http.client.HTTPConnection(str(host), int(port))
-    conn.request("POST", path, body=body, headers=headers or {})
-    return conn.getresponse()
+    conn = http.client.HTTPConnection(str(host), int(port), timeout=2)
+    try:
+        conn.request("POST", path, body=body, headers=headers or {})
+        response = conn.getresponse()
+        return response.status, response.read()
+    finally:
+        conn.close()
