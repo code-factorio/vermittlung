@@ -51,7 +51,7 @@ def fire(effect: Effect, executors: Executors) -> str:
     payload = json.loads(effect.payload)
     kind = effect.kind
     if kind is EffectKind.ESCALATE:
-        return executors.escalator.send(payload)
+        return executors.escalator.send(payload, dedupe_key=effect.idempotency_key)
     if kind is EffectKind.RP_WRITE:
         return _rp_write(executors.rohrpost, payload)
     if kind is EffectKind.RP_COMMENT:
@@ -115,7 +115,10 @@ def _escalate_failure(
         "subject": classification.subject if classification else None,
     }
     try:
-        executors.escalator.send(payload)
+        executors.escalator.send(
+            payload,
+            dedupe_key=f"effect-failure:{effect.idempotency_key}",
+        )
     except Exception as exc:
         log.warning(
             "failure escalation for effect %s failed: %s",
