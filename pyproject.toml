@@ -24,6 +24,7 @@ dependencies = [
     "httpx>=0.28",
     "pydantic>=2.11",
     "pydantic-settings>=2.10",
+    "rohrpost",
     "typer>=0.27.1",
 ]
 
@@ -41,6 +42,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "mypy>=1.18",
     "pytest>=8.4",
     "pytest-cov>=6.2",
     "ruff>=0.12",
@@ -81,6 +83,12 @@ pythonpath = ["."]
 addopts = "-ra --strict-markers --strict-config --showlocals"
 filterwarnings = ["error"]
 
+[tool.mypy]
+python_version = "3.14"
+strict = true
+files = ["src/vermittlung"]
+warn_unreachable = true
+
 [tool.coverage.run]
 source = ["vermittlung"]
 branch = true
@@ -95,3 +103,6 @@ exclude_lines = [
     "if TYPE_CHECKING:",
 ]
 fail_under = 80
+
+[tool.uv.sources]
+rohrpost = { git = "https://github.com/code-factorio/rohrpost" }
