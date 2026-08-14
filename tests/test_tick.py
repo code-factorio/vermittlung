@@ -1,0 +1,149 @@
+"""Tick phases: ingest, dirty select, triage, execute. Safe to re-run."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.conftest import FakeAdapter, FixedClassifier, make_deps, make_obs
+from vermittlung.db import TickLock
+from vermittlung.exceptions import TickLockedError
+from vermittlung.models import Kind
+from vermittlung.store import Store
+from vermittlung.tick import run_tick
+
+
+def test_comment_produces_escalation(store: Store, settings, tmp_path: Path) -> None:
+    adapter = FakeAdapter(
+        "github",
+        polled=[
+            make_obs(
+                external_id="c:1",
+                case_key="pr:1",
+                payload='{"event":"issue_comment","body":"why?"}',
+                has_prose=True,
+            )
+        ],
+    )
+    deps = make_deps(
+        store,
+        settings,
+        adapter=adapter,
+        classifier=FixedClassifier(kind=Kind.UNCLEAR),
+    )
+    result = run_tick(deps)
+    assert result.classified == 1
+    assert settings.escalation_path.is_file()
+    text = settings.escalation_path.read_text(encoding="utf-8")
+    assert "unclear" in text
+    assert store.select_dirty(limit=10) == []
+    assert store.pending_effects() == []
+
+
+def test_fact_skips_classifier(store: Store, settings) -> None:
+    adapter = FakeAdapter(
+        "github",
+        polled=[
+            make_obs(
+                external_id="w:1",
+                case_key="o/r:main:ci",
+                payload='{"event":"workflow_run","conclusion":"failure"}',
+                has_prose=False,
+            )
+        ],
+    )
+    classifier = FixedClassifier(kind=Kind.QUESTION)
+    deps = make_deps(store, settings, adapter=adapter, classifier=classifier)
+    run_tick(deps)
+    assert classifier.calls == []
+    rows = list(store.iter_classifications())
+    assert rows[0].kind is Kind.FACT
+    assert rows[0].classifier_version.startswith("gate:")
+
+
+def test_rerun_is_idempotent(store: Store, settings) -> None:
+    adapter = FakeAdapter(
+        "github",
+        polled=[make_obs(external_id="c:2", case_key="pr:2", has_prose=True)],
+    )
+    deps = make_deps(
+        store,
+        settings,
+        adapter=adapter,
+        classifier=FixedClassifier(kind=Kind.UNCLEAR, subject="FAC-ffffff"),
+    )
+    run_tick(deps)
+    adapter.polled = []
+    second = run_tick(deps)
+    assert second.classified == 0
+    assert len(list(store.iter_classifications())) == 1
+
+
+def test_pending_stragglers_drain_on_next_tick(store: Store, settings) -> None:
+    adapter = FakeAdapter(
+        "github",
+        polled=[make_obs(external_id="c:3", case_key="pr:3", has_prose=True)],
+    )
+    deps = make_deps(
+        store,
+        settings,
+        adapter=adapter,
+        classifier=FixedClassifier(kind=Kind.UNCLEAR),
+    )
+    # Classify without executing by writing triage directly after a first ingest.
+    run_tick(deps)
+    # Simulate a crashed predecessor: re-open a done effect as pending.
+    conn = store.connect()
+    conn.execute("update effects set status = 'pending', external_ref = null")
+    conn.close()
+    adapter.polled = []
+    result = run_tick(deps)
+    assert result.executed >= 1
+    assert store.pending_effects() == []
+
+
+def test_watermark_captured_before_new_observations(store: Store, settings) -> None:
+    adapter = FakeAdapter(
+        "github",
+        polled=[make_obs(external_id="c:4", case_key="pr:4", has_prose=True)],
+    )
+    classifier = FixedClassifier(kind=Kind.UNCLEAR)
+    deps = make_deps(store, settings, adapter=adapter, classifier=classifier)
+    run_tick(deps)
+    assembled = classifier.calls[0]
+    store.ingest(
+        [make_obs(external_id="c:5", case_key="pr:4", has_prose=True)],
+        source="github",
+        new_cursor=None,
+    )
+    assert "c:5" not in assembled
+    dirty = store.select_dirty(limit=10)
+    assert len(dirty) == 1
+
+
+def test_tick_lock_prevents_overlap(settings, tmp_path: Path) -> None:
+    with (
+        TickLock(settings.lock_path()),
+        pytest.raises(TickLockedError),
+        TickLock(settings.lock_path()),
+    ):
+        pass
+
+
+def test_webhook_and_poll_share_ingest(store: Store, settings) -> None:
+    obs = make_obs(external_id="c:6", case_key="pr:6", has_prose=True)
+    adapter = FakeAdapter("github", received=[obs], polled=[obs])
+    store.enqueue_delivery("github", b'{"event":"issue_comment"}')
+    deps = make_deps(
+        store,
+        settings,
+        adapter=adapter,
+        classifier=FixedClassifier(kind=Kind.UNCLEAR),
+    )
+    run_tick(deps)
+    case_id = next(iter(store.iter_classifications())).case_id
+    rows = store.observations_upto(case_id, 99)
+    assert len(rows) == 1
+    assert len(adapter.receive_calls) == 1
+    assert len(adapter.poll_calls) == 1

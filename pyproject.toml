@@ -1,0 +1,96 @@
+[project]
+name = "vermittlung"
+version = "0.1.0"
+description = "The bus: watches the outside world and turns cases into effects."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [
+    { name = "code-factorio" },
+]
+requires-python = ">=3.14"
+keywords = ["agent", "automation", "code-factory", "bus", "triage"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Typing :: Typed",
+]
+dependencies = [
+    "httpx>=0.28",
+    "pydantic>=2.11",
+    "pydantic-settings>=2.10",
+]
+
+[project.urls]
+Homepage = "https://github.com/code-factorio/vermittlung"
+Repository = "https://github.com/code-factorio/vermittlung"
+Issues = "https://github.com/code-factorio/vermittlung/issues"
+
+[project.scripts]
+bus = "vermittlung.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.9.26,<0.10.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4",
+    "pytest-cov>=6.2",
+    "ruff>=0.12",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+src = ["src", "tests"]
+extend-exclude = [".venv", "build", "dist"]
+
+[tool.ruff.lint]
+select = [
+    "E",
+    "W",
+    "F",
+    "I",
+    "UP",
+    "B",
+    "SIM",
+    "C4",
+    "PERF",
+    "PT",
+    "N",
+    "RUF",
+]
+ignore = [
+    "E501",
+]
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.pytest.ini_options]
+minversion = "8.4"
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers --strict-config --showlocals"
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+source = ["vermittlung"]
+branch = true
+relative_files = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+exclude_lines = [
+    "pragma: no cover",
+    "raise NotImplementedError",
+    "if TYPE_CHECKING:",
+]
+fail_under = 80
