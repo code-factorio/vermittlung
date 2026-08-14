@@ -4,36 +4,36 @@ from __future__ import annotations
 
 import hmac
 from pathlib import Path
-from types import SimpleNamespace
+
+from typer.testing import CliRunner
 
 from tests.conftest import make_obs
-from vermittlung.cli import _source_from_path, _valid_hmac, main
+from vermittlung.cli import _source_from_path, _valid_hmac, app
 from vermittlung.models import ClassificationDraft, Kind
 from vermittlung.store import Store
 
+runner = CliRunner()
 
-def test_tick_and_receive(tmp_path: Path, monkeypatch, capsys) -> None:
+
+def test_tick_and_receive(tmp_path: Path, monkeypatch) -> None:
     db = tmp_path / "bus.db"
     monkeypatch.setenv("VERMITTLUNG_DATABASE", str(db))
     monkeypatch.setenv("VERMITTLUNG_ESCALATION_PATH", str(tmp_path / "esc.jsonl"))
     monkeypatch.setenv("VERMITTLUNG_GITHUB_REPOS", "")
-    assert main(["tick"]) == 0
-    out = capsys.readouterr().out
-    assert "ingested" in out
+    result = runner.invoke(app, ["tick"])
+    assert result.exit_code == 0
+    assert "ingested" in result.stdout
 
-    monkeypatch.setattr(
-        "vermittlung.cli.sys",
-        SimpleNamespace(
-            stdin=SimpleNamespace(
-                buffer=SimpleNamespace(read=lambda: b'{"event":"issue_comment","payload":{}}')
-            )
-        ),
+    result = runner.invoke(
+        app,
+        ["receive", "--source", "github"],
+        input='{"event":"issue_comment","payload":{}}',
     )
-    assert main(["receive", "--source", "github"]) == 0
-    assert "queued delivery" in capsys.readouterr().out
+    assert result.exit_code == 0
+    assert "queued delivery" in result.stdout
 
 
-def test_label_and_replay(tmp_path: Path, monkeypatch, capsys) -> None:
+def test_label_and_replay(tmp_path: Path, monkeypatch) -> None:
     db = tmp_path / "bus.db"
     monkeypatch.setenv("VERMITTLUNG_DATABASE", str(db))
     monkeypatch.setenv("VERMITTLUNG_ESCALATION_PATH", str(tmp_path / "esc.jsonl"))
@@ -57,17 +57,22 @@ def test_label_and_replay(tmp_path: Path, monkeypatch, capsys) -> None:
         ),
         [],
     )
-    assert main(["label", "999", "--kind", "question", "--origin", "human"]) == 1
-    assert main(["label", str(written.id), "--kind", "question", "--origin", "human"]) == 0
-    assert main(["replay"]) == 0
-    assert main(["audit-gate"]) == 0
-    out = capsys.readouterr().out
-    assert "compared:" in out
+    missing = runner.invoke(app, ["label", "999", "--kind", "question", "--origin", "human"])
+    assert missing.exit_code == 1
+    labelled = runner.invoke(
+        app, ["label", str(written.id), "--kind", "question", "--origin", "human"]
+    )
+    assert labelled.exit_code == 0
+    assert runner.invoke(app, ["replay"]).exit_code == 0
+    audited = runner.invoke(app, ["audit-gate"])
+    assert audited.exit_code == 0
+    assert "compared:" in audited.stdout
 
 
-def test_help(capsys) -> None:
-    assert main([]) == 0
-    assert "tick" in capsys.readouterr().out
+def test_help() -> None:
+    result = runner.invoke(app, [])
+    assert result.exit_code == 0
+    assert "tick" in result.stdout
 
 
 def test_webhook_paths() -> None:
