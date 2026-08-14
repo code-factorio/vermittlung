@@ -24,7 +24,8 @@ from vermittlung.models import (
     ClassifierInput,
     DirtyCase,
     EffectDraft,
-    TicketView,
+    TicketLookupResult,
+    TicketLookupStatus,
 )
 from vermittlung.rohrpost import RohrpostClient
 from vermittlung.route import route
@@ -141,13 +142,14 @@ def _triage_case(
     return item, draft, assembled, effects
 
 
-def _ticket(deps: TickDeps, subject: str | None) -> TicketView | None:
+def _ticket(deps: TickDeps, subject: str | None) -> TicketLookupResult:
     if subject is None or deps.rohrpost is None:
-        return None
+        return TicketLookupResult(TicketLookupStatus.ABSENT)
     try:
-        return deps.rohrpost.show(subject)
-    except Exception:
-        return None
+        return TicketLookupResult(TicketLookupStatus.FOUND, deps.rohrpost.show(subject))
+    except Exception as exc:
+        log.warning("ticket lookup failed for %s: %s", subject, exc)
+        return TicketLookupResult(TicketLookupStatus.FAILED)
 
 
 def _maybe_sample(

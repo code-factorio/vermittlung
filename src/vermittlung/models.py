@@ -44,6 +44,12 @@ class LabelOrigin(StrEnum):
     AUDIT = "audit"
 
 
+class TicketLookupStatus(StrEnum):
+    ABSENT = "absent"
+    FOUND = "found"
+    FAILED = "failed"
+
+
 KINDS: tuple[Kind, ...] = tuple(Kind)
 LABEL_ORIGINS: tuple[LabelOrigin, ...] = tuple(LabelOrigin)
 VOCABULARY_V1 = "v1"
@@ -165,3 +171,11 @@ class TicketView:
 
     id: str
     status: str
+
+
+@dataclass(frozen=True, slots=True)
+class TicketLookupResult:
+    """Distinguish missing ticket context from a failed Rohrpost lookup."""
+
+    status: TicketLookupStatus
+    ticket: TicketView | None = None

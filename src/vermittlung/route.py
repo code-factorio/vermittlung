@@ -17,6 +17,8 @@ from vermittlung.models import (
     ClassifierInput,
     EffectDraft,
     Kind,
+    TicketLookupResult,
+    TicketLookupStatus,
     TicketView,
 )
 
@@ -27,7 +29,7 @@ def route(
     *,
     escalation_count: int = 0,
     iteration_cap: int = 8,
-    ticket: TicketView | None = None,
+    ticket: TicketLookupResult | TicketView | None = None,
     fact_rules: Sequence[FactRule] | None = None,
 ) -> list[EffectDraft]:
     """Map a classification onto effects. The iteration cap overrides the table."""
@@ -51,7 +53,7 @@ def route(
 
 def _route_answer(
     classification: Classification,
-    ticket: TicketView | None,
+    ticket: TicketLookupResult | TicketView | None,
 ) -> list[EffectDraft]:
     effects = [clear_waiting(classification), comment(classification)]
     effects.extend(maybe_redispatch(classification, ticket))
@@ -60,9 +62,13 @@ def _route_answer(
 
 def maybe_redispatch(
     classification: Classification,
-    ticket: TicketView | None,
+    ticket: TicketLookupResult | TicketView | None,
 ) -> list[EffectDraft]:
     """Re-dispatch if the ticket was waiting on this answer."""
+    if isinstance(ticket, TicketLookupResult):
+        if ticket.status is TicketLookupStatus.FAILED:
+            return []
+        ticket = ticket.ticket
     if ticket is None:
         return [dispatch_runner(classification)]
     if ticket.status == "waiting":
