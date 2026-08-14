@@ -177,14 +177,3 @@ def test_poll_is_noop_without_key() -> None:
     observations, cursor = LinearAdapter().poll(None)
     assert observations == []
     assert cursor
-
-
-def test_linear_signature() -> None:
-    adapter = LinearAdapter(webhook_secret="s3cret")
-    body = b'{"type":"Comment"}'
-    import hashlib
-    import hmac
-
-    digest = hmac.new(b"s3cret", body, hashlib.sha256).hexdigest()
-    assert adapter.valid_signature(body, digest)
-    assert not adapter.valid_signature(body, "nope")

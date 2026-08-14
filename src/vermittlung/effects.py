@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from typing import Any
 
 from vermittlung.models import Classification, EffectDraft, EffectKind
 
@@ -13,14 +14,18 @@ def idempotency_key(classification_id: int, effect_kind: str, target: str) -> st
     return hashlib.sha256(raw).hexdigest()
 
 
-def escalate(classification: Classification, *, reason: str | None = None) -> EffectDraft:
-    payload = {
+def _payload(classification: Classification) -> dict[str, Any]:
+    return {
         "case_id": classification.case_id,
         "classification_id": classification.id,
         "kind": classification.kind.value,
         "subject": classification.subject,
         "reasoning": classification.reasoning,
     }
+
+
+def escalate(classification: Classification, *, reason: str | None = None) -> EffectDraft:
+    payload = _payload(classification)
     if reason is not None:
         payload["reason"] = reason
     target = classification.subject or f"case:{classification.case_id}"
@@ -28,13 +33,7 @@ def escalate(classification: Classification, *, reason: str | None = None) -> Ef
 
 
 def dispatch_planner(classification: Classification) -> EffectDraft:
-    payload = {
-        "case_id": classification.case_id,
-        "classification_id": classification.id,
-        "kind": classification.kind.value,
-        "subject": classification.subject,
-        "reasoning": classification.reasoning,
-    }
+    payload = _payload(classification)
     target = classification.subject or f"case:{classification.case_id}"
     return EffectDraft(kind=EffectKind.DISPATCH_PLANNER, payload=payload, target=target)
 

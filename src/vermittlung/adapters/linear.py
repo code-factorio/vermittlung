@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import logging
 from collections.abc import Sequence
+from contextlib import nullcontext
 from typing import Any
 
 import httpx
@@ -54,7 +53,6 @@ class LinearAdapter:
         api_url: str = API_URL,
         lookback_seconds: int = 3600,
         echo_actors: Sequence[str] = (),
-        webhook_secret: str | None = None,
         client: httpx.Client | None = None,
         clock: Clock = now_ts,
     ) -> None:
@@ -62,7 +60,6 @@ class LinearAdapter:
         self.api_url = api_url.rstrip("/")
         self.lookback_seconds = lookback_seconds
         self.echo_actors = frozenset(a.casefold() for a in echo_actors if a)
-        self.webhook_secret = webhook_secret
         self.clock = clock
         self._client = client
 
@@ -70,15 +67,15 @@ class LinearAdapter:
         since = cursor_since(cursor, self.lookback_seconds, self.clock())
         if not self.api_key:
             return [], cursor or since
-        client = self._client or httpx.Client(timeout=30.0)
-        owns = self._client is None
         try:
-            observations = self._poll_since(client, since)
+            with (
+                nullcontext(self._client)
+                if self._client is not None
+                else httpx.Client(timeout=30.0)
+            ) as client:
+                observations = self._poll_since(client, since)
         except httpx.HTTPError as exc:
             raise AdapterError(f"linear poll failed: {exc}") from exc
-        finally:
-            if owns:
-                client.close()
         marked = [mark_incoming(item, self.echo_actors) for item in observations]
         return marked, cursor_advance(since, marked)
 
@@ -97,37 +94,31 @@ class LinearAdapter:
         text = str(body["body"])
         marker = comment_marker(effect.idempotency_key)
         marked = marked_body(text, effect.idempotency_key)
-        client = self._client or httpx.Client(timeout=30.0)
-        owns = self._client is None
         try:
-            existing = self._find_marked_comment(client, issue_id, marker)
-            if existing is not None:
-                return f"comment:{existing}"
-            data = self._graphql(
-                client,
-                """
-                mutation($issueId: String!, $body: String!) {
-                  commentCreate(input: { issueId: $issueId, body: $body }) {
-                    success
-                    comment { id }
-                  }
-                }
-                """,
-                {"issueId": issue_id, "body": marked},
-            )
-            ident = ((data.get("commentCreate") or {}).get("comment") or {}).get("id")
-            return f"comment:{ident}" if ident else ""
+            with (
+                nullcontext(self._client)
+                if self._client is not None
+                else httpx.Client(timeout=30.0)
+            ) as client:
+                existing = self._find_marked_comment(client, issue_id, marker)
+                if existing is not None:
+                    return f"comment:{existing}"
+                data = self._graphql(
+                    client,
+                    """
+                    mutation($issueId: String!, $body: String!) {
+                      commentCreate(input: { issueId: $issueId, body: $body }) {
+                        success
+                        comment { id }
+                      }
+                    }
+                    """,
+                    {"issueId": issue_id, "body": marked},
+                )
+                ident = ((data.get("commentCreate") or {}).get("comment") or {}).get("id")
+                return f"comment:{ident}" if ident else ""
         except (AdapterError, httpx.HTTPError) as exc:
             raise PermanentEffectError(f"linear post failed: {exc}") from exc
-        finally:
-            if owns:
-                client.close()
-
-    def valid_signature(self, body: bytes, signature: str) -> bool:
-        if not self.webhook_secret:
-            return True
-        digest = hmac.new(self.webhook_secret.encode(), body, hashlib.sha256).hexdigest()
-        return hmac.compare_digest(signature, digest)
 
     def _headers(self) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}

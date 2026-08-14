@@ -6,6 +6,7 @@ import base64
 import json
 import logging
 from collections.abc import Sequence
+from contextlib import nullcontext
 from typing import Any
 from urllib.parse import quote
 
@@ -72,15 +73,15 @@ class JiraAdapter:
         since = cursor_since(cursor, self.lookback_seconds, self.clock())
         if not self.base_url or not self.token:
             return [], cursor or since
-        client = self._client or httpx.Client(timeout=30.0)
-        owns = self._client is None
         try:
-            observations = self._poll_search(client, since)
+            with (
+                nullcontext(self._client)
+                if self._client is not None
+                else httpx.Client(timeout=30.0)
+            ) as client:
+                observations = self._poll_search(client, since)
         except httpx.HTTPError as exc:
             raise AdapterError(f"jira poll failed: {exc}") from exc
-        finally:
-            if owns:
-                client.close()
         marked = [mark_incoming(item, self.echo_actors) for item in observations]
         return marked, cursor_advance(since, marked)
 
@@ -98,26 +99,26 @@ class JiraAdapter:
         text = str(body["body"])
         marker = comment_marker(effect.idempotency_key)
         marked = marked_body(text, effect.idempotency_key)
-        client = self._client or httpx.Client(timeout=30.0)
-        owns = self._client is None
         try:
-            existing = self._find_marked_comment(client, issue, marker)
-            if existing is not None:
-                return f"comment:{existing}"
-            response = client.post(
-                f"{self.base_url}/rest/api/3/issue/{quote(issue, safe='')}/comment",
-                headers=self._headers(),
-                json=_adf_comment(marked),
-            )
-            if response.status_code >= 400:
-                raise PermanentEffectError(f"jira post failed: {response.status_code}")
-            ident = (response.json() or {}).get("id")
-            return f"comment:{ident}" if ident is not None else ""
+            with (
+                nullcontext(self._client)
+                if self._client is not None
+                else httpx.Client(timeout=30.0)
+            ) as client:
+                existing = self._find_marked_comment(client, issue, marker)
+                if existing is not None:
+                    return f"comment:{existing}"
+                response = client.post(
+                    f"{self.base_url}/rest/api/3/issue/{quote(issue, safe='')}/comment",
+                    headers=self._headers(),
+                    json=_adf_comment(marked),
+                )
+                if response.status_code >= 400:
+                    raise PermanentEffectError(f"jira post failed: {response.status_code}")
+                ident = (response.json() or {}).get("id")
+                return f"comment:{ident}" if ident is not None else ""
         except httpx.HTTPError as exc:
             raise PermanentEffectError(f"jira post failed: {exc}") from exc
-        finally:
-            if owns:
-                client.close()
 
     def _headers(self) -> dict[str, str]:
         headers = {"Accept": "application/json", "Content-Type": "application/json"}

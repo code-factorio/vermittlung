@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from typing import Literal, Protocol
 
 import httpx
@@ -88,9 +89,9 @@ class StructuredOutputClassifier:
         self._client = client
 
     def classify(self, assembled: ClassifierInput) -> ClassificationDraft:
-        client = self._client or httpx.Client(timeout=60.0)
-        owns = self._client is None
-        try:
+        with (
+            nullcontext(self._client) if self._client is not None else httpx.Client(timeout=60.0)
+        ) as client:
             response = client.post(
                 f"{self.base_url}/chat/completions",
                 headers=self._headers,
@@ -105,9 +106,6 @@ class StructuredOutputClassifier:
             )
             response.raise_for_status()
             body = response.json()
-        finally:
-            if owns:
-                client.close()
         choice = body["choices"][0]
         content = choice["message"]["content"]
         parsed = ClassificationOutput.model_validate_json(content)

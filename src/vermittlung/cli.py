@@ -13,7 +13,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from vermittlung import __version__
-from vermittlung.classify import build_classifier
 from vermittlung.config import Settings, load_settings
 from vermittlung.corpus import audit_gate, replay, report_lines
 from vermittlung.models import Kind, LabelOrigin
@@ -37,8 +36,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "tick": lambda: cmd_tick(settings),
         "serve": lambda: cmd_serve(settings, listen=args.listen),
         "receive": lambda: cmd_receive(settings, source=args.source),
-        "replay": lambda: cmd_replay(settings),
-        "audit-gate": lambda: cmd_audit_gate(settings),
+        "replay": lambda: _print_report(settings, replay),
+        "audit-gate": lambda: _print_report(settings, audit_gate),
         "label": lambda: cmd_label(
             settings,
             classification_id=args.classification_id,
@@ -131,30 +130,6 @@ def cmd_receive(settings: Settings, *, source: str) -> int:
     return 0
 
 
-def cmd_replay(settings: Settings) -> int:
-    deps = build_deps(settings)
-    classifier = build_classifier(
-        api_key=settings.openai_api_key,
-        model=settings.classifier_model,
-        base_url=settings.classifier_base_url,
-    )
-    report = replay(deps.store, classifier)
-    print("\n".join(report_lines(report)))
-    return 0
-
-
-def cmd_audit_gate(settings: Settings) -> int:
-    deps = build_deps(settings)
-    classifier = build_classifier(
-        api_key=settings.openai_api_key,
-        model=settings.classifier_model,
-        base_url=settings.classifier_base_url,
-    )
-    report = audit_gate(deps.store, classifier)
-    print("\n".join(report_lines(report)))
-    return 0
-
-
 def cmd_label(
     settings: Settings,
     *,
@@ -189,15 +164,35 @@ def _webhook_server(settings: Settings, host: str, port: int) -> ThreadingHTTPSe
             if source is None:
                 self.send_error(404, "unknown source")
                 return
-            if source == "github" and not _valid_github_sig(settings, self.headers, body):
-                self.send_error(401, "bad signature")
-                return
-            if source == "jira" and not _valid_shared_secret(
-                settings.jira_webhook_secret, self.headers, body
+            if source == "github" and not _valid_hmac(
+                settings.github_webhook_secret,
+                body,
+                self.headers.get("X-Hub-Signature-256") or "",
+                prefixed=True,
             ):
                 self.send_error(401, "bad signature")
                 return
-            if source == "linear" and not _valid_linear_sig(settings, self.headers, body):
+            if source == "jira" and not _valid_hmac(
+                settings.jira_webhook_secret,
+                body,
+                str(
+                    self.headers.get("X-Hub-Signature-256")
+                    or self.headers.get("X-Webhook-Secret")
+                    or ""
+                ),
+                allow_plain=True,
+            ):
+                self.send_error(401, "bad signature")
+                return
+            if source == "linear" and not _valid_hmac(
+                settings.linear_webhook_secret,
+                body,
+                str(
+                    self.headers.get("Linear-Signature")
+                    or self.headers.get("X-Hub-Signature-256")
+                    or ""
+                ),
+            ):
                 self.send_error(401, "bad signature")
                 return
             event = self.headers.get("X-GitHub-Event")
@@ -236,32 +231,25 @@ def _source_from_path(path: str) -> str | None:
     return None
 
 
-def _valid_github_sig(settings: Settings, headers: Any, body: bytes) -> bool:
-    secret = settings.github_webhook_secret
+def _print_report(settings: Settings, run: Any) -> int:
+    deps = build_deps(settings)
+    print("\n".join(report_lines(run(deps.store, deps.classifier))))
+    return 0
+
+
+def _valid_hmac(
+    secret: str | None,
+    body: bytes,
+    supplied: str,
+    *,
+    prefixed: bool = False,
+    allow_plain: bool = False,
+) -> bool:
     if not secret:
         return True
-    supplied = headers.get("X-Hub-Signature-256") or ""
     digest = hmac.new(secret.encode(), body, "sha256").hexdigest()
-    expected = f"sha256={digest}"
-    return hmac.compare_digest(supplied, expected)
-
-
-def _valid_shared_secret(secret: str | None, headers: Any, body: bytes) -> bool:
-    if not secret:
-        return True
-    supplied = str(headers.get("X-Hub-Signature-256") or headers.get("X-Webhook-Secret") or "")
-    if supplied.startswith("sha256="):
-        digest = hmac.new(secret.encode(), body, "sha256").hexdigest()
+    if prefixed or supplied.startswith("sha256="):
         return hmac.compare_digest(supplied, f"sha256={digest}")
-    return hmac.compare_digest(supplied, secret)
-
-
-def _valid_linear_sig(settings: Settings, headers: Any, body: bytes) -> bool:
-    secret = settings.linear_webhook_secret
-    if not secret:
-        return True
-    supplied = str(headers.get("Linear-Signature") or headers.get("X-Hub-Signature-256") or "")
-    digest = hmac.new(secret.encode(), body, "sha256").hexdigest()
-    if supplied.startswith("sha256="):
-        return hmac.compare_digest(supplied, f"sha256={digest}")
+    if allow_plain:
+        return hmac.compare_digest(supplied, secret)
     return hmac.compare_digest(supplied, digest)

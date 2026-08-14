@@ -21,7 +21,7 @@ from vermittlung.models import (
 )
 from vermittlung.rohrpost import RohrpostClient
 from vermittlung.store import Store
-from vermittlung.tick import TickDeps, TicketLookup
+from vermittlung.tick import TickDeps
 
 
 class FixedClock:
@@ -204,5 +204,5 @@ def make_deps(
         ),
         settings=settings,
         fact_rules=(),
-        ticket_lookup=TicketLookup(rohrpost),
+        rohrpost=rohrpost,
     )

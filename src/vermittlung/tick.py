@@ -48,18 +48,7 @@ class TickDeps:
     executors: Executors
     settings: Settings
     fact_rules: tuple[FactRule, ...]
-    ticket_lookup: TicketLookup | None = None
-
-
-class TicketLookup:
-    def __init__(self, client: RohrpostClient) -> None:
-        self.client = client
-
-    def get(self, ticket_id: str) -> TicketView | None:
-        try:
-            return self.client.show(ticket_id)
-        except Exception:
-            return None
+    rohrpost: RohrpostClient | None = None
 
 
 def run_tick(deps: TickDeps) -> TickResult:
@@ -151,9 +140,12 @@ def _triage_case(
 
 
 def _ticket(deps: TickDeps, subject: str | None) -> TicketView | None:
-    if subject is None or deps.ticket_lookup is None:
+    if subject is None or deps.rohrpost is None:
         return None
-    return deps.ticket_lookup.get(subject)
+    try:
+        return deps.rohrpost.show(subject)
+    except Exception:
+        return None
 
 
 def _maybe_sample(
@@ -172,15 +164,8 @@ def _maybe_sample(
     deps.store.add_gate_audit(written.id, model)
 
 
-def build_deps(
-    settings: Settings,
-    *,
-    store: Store | None = None,
-    adapters: Mapping[str, Adapter] | None = None,
-    classifier: Classifier | None = None,
-    executors: Executors | None = None,
-) -> TickDeps:
-    """Wire production dependencies from settings. Tests pass fakes instead."""
+def build_deps(settings: Settings) -> TickDeps:
+    """Wire production dependencies from settings. Tests construct TickDeps directly."""
     from vermittlung.adapters.ci import CIAdapter
     from vermittlung.adapters.github import GitHubAdapter
     from vermittlung.adapters.jira import JiraAdapter
@@ -188,55 +173,51 @@ def build_deps(
     from vermittlung.classify import build_classifier
     from vermittlung.dispatch import ProcessDispatcher
 
-    store = store or Store(settings.database)
-    if adapters is None:
-        adapters = {
-            "github": GitHubAdapter(
-                token=settings.github_token,
-                repos=settings.github_repo_list(),
-                api_url=settings.github_api_url,
-                lookback_seconds=settings.github_lookback_seconds,
-                echo_actors=settings.echo_actor_list(settings.github_echo_logins),
-            ),
-            "ci": CIAdapter(),
-            "jira": JiraAdapter(
-                base_url=settings.jira_base_url,
-                email=settings.jira_email,
-                token=settings.jira_token,
-                jql=settings.jira_jql,
-                lookback_seconds=settings.jira_lookback_seconds,
-                echo_actors=settings.echo_actor_list(settings.jira_echo_accounts),
-            ),
-            "linear": LinearAdapter(
-                api_key=settings.linear_api_key,
-                api_url=settings.linear_api_url,
-                lookback_seconds=settings.linear_lookback_seconds,
-                echo_actors=settings.echo_actor_list(settings.linear_echo_actors),
-                webhook_secret=settings.linear_webhook_secret,
-            ),
-        }
-    if classifier is None:
-        classifier = build_classifier(
-            api_key=settings.openai_api_key,
-            model=settings.classifier_model,
-            base_url=settings.classifier_base_url,
-        )
+    store = Store(settings.database)
+    adapters = {
+        "github": GitHubAdapter(
+            token=settings.github_token,
+            repos=settings.github_repo_list(),
+            api_url=settings.github_api_url,
+            lookback_seconds=settings.github_lookback_seconds,
+            echo_actors=settings.echo_actor_list(settings.github_echo_logins),
+        ),
+        "ci": CIAdapter(),
+        "jira": JiraAdapter(
+            base_url=settings.jira_base_url,
+            email=settings.jira_email,
+            token=settings.jira_token,
+            jql=settings.jira_jql,
+            lookback_seconds=settings.jira_lookback_seconds,
+            echo_actors=settings.echo_actor_list(settings.jira_echo_accounts),
+        ),
+        "linear": LinearAdapter(
+            api_key=settings.linear_api_key,
+            api_url=settings.linear_api_url,
+            lookback_seconds=settings.linear_lookback_seconds,
+            echo_actors=settings.echo_actor_list(settings.linear_echo_actors),
+        ),
+    }
+    classifier = build_classifier(
+        api_key=settings.openai_api_key,
+        model=settings.classifier_model,
+        base_url=settings.classifier_base_url,
+    )
     rohrpost = RohrpostClient(
         settings.rp_bin,
         actor=settings.rp_actor,
         cwd=settings.rp_cwd,
     )
-    if executors is None:
-        executors = Executors(
+    executors = Executors(
+        rohrpost=rohrpost,
+        dispatcher=ProcessDispatcher(
+            runner_cmd=settings.runner_cmd,
+            planner_cmd=settings.planner_cmd,
             rohrpost=rohrpost,
-            dispatcher=ProcessDispatcher(
-                runner_cmd=settings.runner_cmd,
-                planner_cmd=settings.planner_cmd,
-                rohrpost=rohrpost,
-            ),
-            escalator=FileEscalator(settings.escalation_path),
-            adapters=adapters,
-        )
+        ),
+        escalator=FileEscalator(settings.escalation_path),
+        adapters=adapters,
+    )
     return TickDeps(
         store=store,
         adapters=adapters,
@@ -244,5 +225,5 @@ def build_deps(
         executors=executors,
         settings=settings,
         fact_rules=load_rules(settings.fact_map_json),
-        ticket_lookup=TicketLookup(rohrpost),
+        rohrpost=rohrpost,
     )

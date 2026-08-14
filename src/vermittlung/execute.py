@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from vermittlung.adapters.protocol import Adapter
@@ -18,19 +19,12 @@ from vermittlung.store import Store
 log = logging.getLogger(__name__)
 
 
+@dataclass(slots=True, kw_only=True)
 class Executors:
-    def __init__(
-        self,
-        *,
-        rohrpost: RohrpostClient,
-        dispatcher: Dispatcher,
-        escalator: FileEscalator,
-        adapters: Mapping[str, Adapter],
-    ) -> None:
-        self.rohrpost = rohrpost
-        self.dispatcher = dispatcher
-        self.escalator = escalator
-        self.adapters = adapters
+    rohrpost: RohrpostClient
+    dispatcher: Dispatcher
+    escalator: FileEscalator
+    adapters: Mapping[str, Adapter]
 
 
 def execute_pending(store: Store, executors: Executors, *, max_attempts: int = 5) -> None:

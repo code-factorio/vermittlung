@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import hmac
 from pathlib import Path
 from types import SimpleNamespace
 
 from tests.conftest import make_obs
-from vermittlung.cli import _source_from_path, main
+from vermittlung.cli import _source_from_path, _valid_hmac, main
 from vermittlung.models import ClassificationDraft, Kind
 from vermittlung.store import Store
 
@@ -74,3 +75,15 @@ def test_webhook_paths() -> None:
     assert _source_from_path("/jira") == "jira"
     assert _source_from_path("/webhook/linear") == "linear"
     assert _source_from_path("/nope") is None
+
+
+def test_hmac_helper() -> None:
+    body = b'{"type":"Comment"}'
+    digest = hmac.new(b"s3cret", body, "sha256").hexdigest()
+    assert _valid_hmac(None, body, "anything")
+    assert _valid_hmac("s3cret", body, digest)
+    assert _valid_hmac("s3cret", body, f"sha256={digest}")
+    assert _valid_hmac("s3cret", body, f"sha256={digest}", prefixed=True)
+    assert not _valid_hmac("s3cret", body, digest, prefixed=True)
+    assert _valid_hmac("s3cret", body, "s3cret", allow_plain=True)
+    assert not _valid_hmac("s3cret", body, "nope")

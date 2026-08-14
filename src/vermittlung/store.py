@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Iterable, Iterator
+from contextlib import closing
 from pathlib import Path
 
 from vermittlung.clock import Clock, now_ts
@@ -33,30 +34,23 @@ class Store:
     def __init__(self, path: Path, *, clock: Clock = now_ts) -> None:
         self.path = path
         self.clock = clock
-        conn = connect(path)
-        try:
+        with closing(connect(path)) as conn:
             init_schema(conn)
-        finally:
-            conn.close()
 
     def connect(self) -> sqlite3.Connection:
         return connect(self.path)
 
     def enqueue_delivery(self, source: str, payload: bytes) -> int:
-        conn = self.connect()
-        try:
+        with closing(self.connect()) as conn:
             cur = conn.execute(
                 "insert into deliveries (source, payload, received_at) values (?, ?, ?)",
                 (source, payload, self.clock()),
             )
             return int(cur.lastrowid)
-        finally:
-            conn.close()
 
     def drain_deliveries(self, source: str) -> list[bytes]:
         """Return and delete queued webhook bodies for one source."""
-        conn = self.connect()
-        try:
+        with closing(self.connect()) as conn, conn:
             conn.execute("begin immediate")
             rows = conn.execute(
                 "select id, payload from deliveries where source = ? order by id",
@@ -68,24 +62,15 @@ class Store:
                     f"delete from deliveries where id in ({','.join('?' * len(ids))})",
                     ids,
                 )
-            conn.execute("commit")
             return [bytes(row["payload"]) for row in rows]
-        except Exception:
-            conn.execute("rollback")
-            raise
-        finally:
-            conn.close()
 
     def cursor(self, source: str) -> str | None:
-        conn = self.connect()
-        try:
+        with closing(self.connect()) as conn:
             row = conn.execute(
                 "select cursor from source_cursors where source = ?",
                 (source,),
             ).fetchone()
             return None if row is None else str(row["cursor"])
-        finally:
-            conn.close()
 
     def ingest(
         self,
@@ -96,9 +81,8 @@ class Store:
     ) -> int:
         """Insert observations, then advance the cursor. That order is load-bearing."""
         incoming = list(incoming)
-        conn = self.connect()
         inserted = 0
-        try:
+        with closing(self.connect()) as conn, conn:
             conn.execute("begin immediate")
             echo_refs = _known_echo_refs(conn, incoming)
             for item in incoming:
@@ -134,18 +118,11 @@ class Store:
                     """,
                     (source, new_cursor, self.clock()),
                 )
-            conn.execute("commit")
             return inserted
-        except Exception:
-            conn.execute("rollback")
-            raise
-        finally:
-            conn.close()
 
     def select_dirty(self, *, limit: int) -> list[DirtyCase]:
         """Capture watermarks now. Assembly must not read above them."""
-        conn = self.connect()
-        try:
+        with closing(self.connect()) as conn:
             rows = conn.execute(
                 """
                 select c.id, c.source, c.case_key, c.subject, max(o.id) as watermark
@@ -173,12 +150,9 @@ class Store:
                 )
                 for row in rows
             ]
-        finally:
-            conn.close()
 
     def observations_upto(self, case_id: int, watermark: int) -> list[Observation]:
-        conn = self.connect()
-        try:
+        with closing(self.connect()) as conn:
             rows = conn.execute(
                 """
                 select id, case_id, source, external_id, payload, has_prose,
@@ -190,13 +164,10 @@ class Store:
                 (case_id, watermark),
             ).fetchall()
             return [_observation(row) for row in rows]
-        finally:
-            conn.close()
 
     def escalation_count(self, case_id: int) -> int:
         """Classifications since the case last went clean (spec §3, §9.2)."""
-        conn = self.connect()
-        try:
+        with closing(self.connect()) as conn:
             row = conn.execute(
                 """
                 select count(*) as n
@@ -217,8 +188,6 @@ class Store:
                 (case_id, case_id),
             ).fetchone()
             return int(row["n"]) if row is not None else 0
-        finally:
-            conn.close()
 
     def write_triage(
         self,
@@ -227,8 +196,7 @@ class Store:
         effects: Iterable[EffectDraft],
     ) -> Classification:
         """One transaction: classification row plus pending effects. The crash boundary."""
-        conn = self.connect()
-        try:
+        with closing(self.connect()) as conn, conn:
             conn.execute("begin immediate")
             created = self.clock()
             cur = conn.execute(
@@ -272,7 +240,6 @@ class Store:
                         created,
                     ),
                 )
-            conn.execute("commit")
             return Classification(
                 id=classification_id,
                 case_id=case_id,
@@ -285,16 +252,10 @@ class Store:
                 watermark=draft.watermark,
                 created_at=created,
             )
-        except Exception:
-            conn.execute("rollback")
-            raise
-        finally:
-            conn.close()
 
     def pending_effects(self) -> list[Effect]:
         """All pending effects, including stragglers from a crashed predecessor."""
-        conn = self.connect()
-        try:
+        with closing(self.connect()) as conn:
             rows = conn.execute(
                 """
                 select id, classification_id, kind, payload, idempotency_key,
@@ -306,13 +267,10 @@ class Store:
                 (EffectStatus.PENDING.value,),
             ).fetchall()
             return [_effect(row) for row in rows]
-        finally:
-            conn.close()
 
     def mark_effect_done(self, effect_id: int, external_ref: str) -> None:
         """Record the source ref and mark done in one transaction (spec §10)."""
-        conn = self.connect()
-        try:
+        with closing(self.connect()) as conn, conn:
             conn.execute("begin immediate")
             conn.execute(
                 """
@@ -322,16 +280,9 @@ class Store:
                 """,
                 (EffectStatus.DONE.value, external_ref, effect_id),
             )
-            conn.execute("commit")
-        except Exception:
-            conn.execute("rollback")
-            raise
-        finally:
-            conn.close()
 
     def mark_effect_failed(self, effect_id: int) -> None:
-        conn = self.connect()
-        try:
+        with closing(self.connect()) as conn, conn:
             conn.execute("begin immediate")
             conn.execute(
                 """
@@ -341,16 +292,9 @@ class Store:
                 """,
                 (EffectStatus.FAILED.value, effect_id),
             )
-            conn.execute("commit")
-        except Exception:
-            conn.execute("rollback")
-            raise
-        finally:
-            conn.close()
 
     def bump_attempts(self, effect_id: int) -> int:
-        conn = self.connect()
-        try:
+        with closing(self.connect()) as conn, conn:
             conn.execute("begin immediate")
             conn.execute(
                 "update effects set attempts = attempts + 1 where id = ?",
@@ -360,13 +304,7 @@ class Store:
                 "select attempts from effects where id = ?",
                 (effect_id,),
             ).fetchone()
-            conn.execute("commit")
             return int(row["attempts"]) if row is not None else 0
-        except Exception:
-            conn.execute("rollback")
-            raise
-        finally:
-            conn.close()
 
     def add_label(
         self,
@@ -376,8 +314,7 @@ class Store:
         *,
         vocabulary: str = VOCABULARY_V1,
     ) -> None:
-        conn = self.connect()
-        try:
+        with closing(self.connect()) as conn:
             conn.execute(
                 """
                 insert into labels (classification_id, kind, origin, vocabulary, created_at)
@@ -385,16 +322,13 @@ class Store:
                 """,
                 (classification_id, kind.value, origin.value, vocabulary, self.clock()),
             )
-        finally:
-            conn.close()
 
     def add_gate_audit(
         self,
         classification_id: int,
         draft: ClassificationDraft,
     ) -> None:
-        conn = self.connect()
-        try:
+        with closing(self.connect()) as conn:
             conn.execute(
                 """
                 insert into gate_audits (
@@ -412,12 +346,9 @@ class Store:
                     self.clock(),
                 ),
             )
-        finally:
-            conn.close()
 
     def iter_classifications(self) -> Iterator[Classification]:
-        conn = self.connect()
-        try:
+        with closing(self.connect()) as conn:
             rows = conn.execute(
                 """
                 select id, case_id, kind, subject, reasoning, classifier_version,
@@ -428,12 +359,9 @@ class Store:
             )
             for row in rows:
                 yield _classification(row)
-        finally:
-            conn.close()
 
     def gated_classifications(self) -> list[Classification]:
-        conn = self.connect()
-        try:
+        with closing(self.connect()) as conn:
             rows = conn.execute(
                 """
                 select id, case_id, kind, subject, reasoning, classifier_version,
@@ -444,12 +372,9 @@ class Store:
                 """
             ).fetchall()
             return [_classification(row) for row in rows]
-        finally:
-            conn.close()
 
     def get_effect(self, effect_id: int) -> Effect | None:
-        conn = self.connect()
-        try:
+        with closing(self.connect()) as conn:
             row = conn.execute(
                 """
                 select id, classification_id, kind, payload, idempotency_key,
@@ -459,12 +384,9 @@ class Store:
                 (effect_id,),
             ).fetchone()
             return None if row is None else _effect(row)
-        finally:
-            conn.close()
 
     def get_classification(self, classification_id: int) -> Classification | None:
-        conn = self.connect()
-        try:
+        with closing(self.connect()) as conn:
             row = conn.execute(
                 """
                 select id, case_id, kind, subject, reasoning, classifier_version,
@@ -474,8 +396,6 @@ class Store:
                 (classification_id,),
             ).fetchone()
             return None if row is None else _classification(row)
-        finally:
-            conn.close()
 
 
 def _known_echo_refs(

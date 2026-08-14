@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Sequence
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -53,16 +54,16 @@ class GitHubAdapter:
         if not self.token or not self.repos:
             return [], cursor or since
         observations: list[IncomingObservation] = []
-        client = self._client or httpx.Client(timeout=30.0)
-        owns = self._client is None
         try:
-            for repo in self.repos:
-                observations.extend(self._poll_repo(client, repo, since))
+            with (
+                nullcontext(self._client)
+                if self._client is not None
+                else httpx.Client(timeout=30.0)
+            ) as client:
+                for repo in self.repos:
+                    observations.extend(self._poll_repo(client, repo, since))
         except httpx.HTTPError as exc:
             raise AdapterError(f"github poll failed: {exc}") from exc
-        finally:
-            if owns:
-                client.close()
         new_cursor = _advance(since, observations)
         return [mark_incoming(item, self.echo_actors) for item in observations], new_cursor
 
@@ -81,26 +82,26 @@ class GitHubAdapter:
         text = str(body["body"])
         marker = comment_marker(effect.idempotency_key)
         marked = marked_body(text, effect.idempotency_key)
-        client = self._client or httpx.Client(timeout=30.0)
-        owns = self._client is None
         try:
-            existing = self._find_marked_comment(client, repo, issue, marker)
-            if existing is not None:
-                return f"issue_comment:{existing}"
-            response = client.post(
-                f"{self.api_url}/repos/{repo}/issues/{issue}/comments",
-                headers=self._headers(),
-                json={"body": marked},
-            )
-            if response.status_code >= 400:
-                raise PermanentEffectError(f"github post failed: {response.status_code}")
-            ident = response.json().get("id")
-            return f"issue_comment:{ident}" if ident is not None else ""
+            with (
+                nullcontext(self._client)
+                if self._client is not None
+                else httpx.Client(timeout=30.0)
+            ) as client:
+                existing = self._find_marked_comment(client, repo, issue, marker)
+                if existing is not None:
+                    return f"issue_comment:{existing}"
+                response = client.post(
+                    f"{self.api_url}/repos/{repo}/issues/{issue}/comments",
+                    headers=self._headers(),
+                    json={"body": marked},
+                )
+                if response.status_code >= 400:
+                    raise PermanentEffectError(f"github post failed: {response.status_code}")
+                ident = response.json().get("id")
+                return f"issue_comment:{ident}" if ident is not None else ""
         except httpx.HTTPError as exc:
             raise PermanentEffectError(f"github post failed: {exc}") from exc
-        finally:
-            if owns:
-                client.close()
 
     def _headers(self) -> dict[str, str]:
         headers = {
