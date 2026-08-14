@@ -47,6 +47,10 @@ def test_noise_emits_nothing() -> None:
     assert route(_cls(Kind.NOISE), _assembled()) == []  # type: ignore[arg-type]
 
 
+def test_subjectless_noise_emits_nothing() -> None:
+    assert route(_cls(Kind.NOISE, subject=None), _assembled()) == []  # type: ignore[arg-type]
+
+
 def test_question_and_unclear_escalate() -> None:
     for kind in (Kind.QUESTION, Kind.UNCLEAR):
         effects = route(_cls(kind), _assembled())  # type: ignore[arg-type]
