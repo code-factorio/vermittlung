@@ -14,3 +14,4 @@ htmlcov/
 *.db-shm
 *.tick.lock
 escalations.jsonl
+.rohrpost/tickets.jsonl
