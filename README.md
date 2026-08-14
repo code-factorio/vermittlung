@@ -166,4 +166,5 @@ uv sync
 uv run pytest
 uv run ruff check src tests
 uv run ruff format --check src tests
+uvx --from mypy==2.3.0 --with-editable . mypy
 ```

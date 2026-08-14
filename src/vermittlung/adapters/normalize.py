@@ -111,8 +111,9 @@ def cursor_since(cursor: str | None, lookback_seconds: int, now: str) -> str:
     if cursor:
         try:
             data = json.loads(cursor)
-            if isinstance(data, dict) and isinstance(data.get("since"), str):
-                return data["since"]
+            since = data.get("since") if isinstance(data, dict) else None
+            if isinstance(since, str):
+                return since
         except json.JSONDecodeError:
             return cursor
         return cursor
@@ -151,8 +152,9 @@ def adf_to_text(body: Any) -> str:
     if isinstance(body, str):
         return body
     if isinstance(body, dict):
-        if isinstance(body.get("text"), str):
-            return body["text"]
+        text_value = body.get("text")
+        if isinstance(text_value, str):
+            return text_value
         chunks: list[str] = []
         content = body.get("content")
         if isinstance(content, list):

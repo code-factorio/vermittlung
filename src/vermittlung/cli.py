@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import logging
+import signal
 import sys
-import time
+import threading
 from http.server import ThreadingHTTPServer
+from types import FrameType
 from typing import Annotated, Any
 
 import typer
@@ -141,13 +143,19 @@ def cmd_tick(settings: Settings) -> int:
 
 
 def cmd_serve(settings: Settings, *, listen: str | None) -> int:
+    stopped = threading.Event()
+
+    def stop(_signum: int, _frame: FrameType | None) -> None:
+        stopped.set()
+
+    previous_sigterm = signal.signal(signal.SIGTERM, stop)
     server: ThreadingHTTPServer | None = None
-    if listen:
-        host, _, port = listen.partition(":")
-        server = start_server(settings, host or "127.0.0.1", int(port or "8080"))
-        log.info("listening for webhooks on %s:%s", host or "127.0.0.1", port or "8080")
     try:
-        while True:
+        if listen:
+            host, _, port = listen.partition(":")
+            server = start_server(settings, host or "127.0.0.1", int(port or "8080"))
+            log.info("listening for webhooks on %s:%s", host or "127.0.0.1", port or "8080")
+        while not stopped.is_set():
             try:
                 deps = build_deps(settings)
                 result = run_tick(deps)
@@ -159,13 +167,15 @@ def cmd_serve(settings: Settings, *, listen: str | None) -> int:
                 )
             except Exception:
                 log.exception("tick failed")
-            time.sleep(settings.tick_interval_seconds)
+            stopped.wait(settings.tick_interval_seconds)
     except KeyboardInterrupt:
         return 0
     finally:
         if server is not None:
             server.shutdown()
             server.server_close()
+        signal.signal(signal.SIGTERM, previous_sigterm)
+    return 0
 
 
 def cmd_receive(settings: Settings, *, source: str) -> int:

@@ -154,7 +154,10 @@ class JiraAdapter:
             items.extend(
                 normalize_jira("jira:issue_updated", {"issue": issue, "changelog": changelog})
             )
-            fields = issue.get("fields") if isinstance(issue.get("fields"), dict) else {}
+            fields: dict[str, Any] = {}
+            issue_fields = issue.get("fields")
+            if isinstance(issue_fields, dict):
+                fields = issue_fields
             comment_block = (
                 fields.get("comment") if isinstance(fields.get("comment"), dict) else None
             )

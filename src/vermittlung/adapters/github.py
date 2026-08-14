@@ -628,8 +628,9 @@ def _since(cursor: str | None, lookback_seconds: int, now: str) -> str:
     if cursor:
         try:
             data = json.loads(cursor)
-            if isinstance(data, dict) and isinstance(data.get("since"), str):
-                return data["since"]
+            since = data.get("since") if isinstance(data, dict) else None
+            if isinstance(since, str):
+                return since
         except json.JSONDecodeError:
             return cursor
         return cursor

@@ -48,7 +48,6 @@ def route(
     if classification.kind == Kind.FACT:
         rules = DEFAULT_RULES if fact_rules is None else fact_rules
         return field_write(classification, assembled, rules)
-    return []
 
 
 def _route_answer(

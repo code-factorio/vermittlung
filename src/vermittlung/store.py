@@ -47,7 +47,8 @@ class Store:
                 "insert into deliveries (source, payload, received_at) values (?, ?, ?)",
                 (source, payload, self.clock()),
             )
-            return int(cur.lastrowid)
+            assert cur.lastrowid is not None
+            return cur.lastrowid
 
     def pending_deliveries(self, source: str) -> list[QueuedDelivery]:
         """Return webhook bodies awaiting successful normalization and ingest."""
@@ -228,7 +229,8 @@ class Store:
                     created,
                 ),
             )
-            classification_id = int(cur.lastrowid)
+            assert cur.lastrowid is not None
+            classification_id = cur.lastrowid
             for effect in effects:
                 key = idempotency_key(classification_id, effect.kind.value, effect.target)
                 payload = dict(effect.payload)

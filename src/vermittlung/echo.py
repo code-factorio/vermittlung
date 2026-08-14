@@ -21,7 +21,7 @@ def marked_body(text: str, idempotency_key: str) -> str:
 
 
 def carries_marker(text: str | None) -> bool:
-    return bool(text) and MARKER_PREFIX in text
+    return text is not None and MARKER_PREFIX in text
 
 
 def parse_echo_actors(*groups: str) -> frozenset[str]:

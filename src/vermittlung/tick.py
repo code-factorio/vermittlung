@@ -205,7 +205,7 @@ def build_deps(settings: Settings) -> TickDeps:
     from vermittlung.dispatch import ProcessDispatcher
 
     store = Store(settings.database)
-    adapters = {
+    adapters: dict[str, Adapter] = {
         "github": GitHubAdapter(
             token=settings.github_token,
             repos=settings.github_repo_list(),

@@ -10,6 +10,7 @@ import fcntl
 import sqlite3
 from pathlib import Path
 from types import TracebackType
+from typing import TextIO
 
 from vermittlung.exceptions import TickLockedError
 
@@ -128,7 +129,7 @@ class TickLock:
 
     def __init__(self, path: Path) -> None:
         self.path = path
-        self._handle: object | None = None
+        self._handle: TextIO | None = None
 
     def __enter__(self) -> TickLock:
         self.path.parent.mkdir(parents=True, exist_ok=True)

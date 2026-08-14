@@ -233,7 +233,10 @@ def _data(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _issue_identity(node: dict[str, Any]) -> tuple[str, str]:
-    issue = node.get("issue") if isinstance(node.get("issue"), dict) else node
+    issue: dict[str, Any] = node
+    nested_issue = node.get("issue")
+    if isinstance(nested_issue, dict):
+        issue = nested_issue
     ident = str(issue.get("identifier") or issue.get("id") or "")
     issue_id = str(issue.get("id") or ident)
     return ident, issue_id
@@ -260,7 +263,10 @@ def _actor(payload: dict[str, Any], node: dict[str, Any]) -> str | None:
 def _comment(payload: dict[str, Any]) -> IncomingObservation | None:
     node = _data(payload)
     ident = node.get("id")
-    issue = node.get("issue") if isinstance(node.get("issue"), dict) else {}
+    issue: dict[str, Any] = {}
+    nested_issue = node.get("issue")
+    if isinstance(nested_issue, dict):
+        issue = nested_issue
     case_key, issue_id = _issue_identity(node)
     if ident is None or not case_key:
         return None
@@ -296,7 +302,10 @@ def _issue(event: str, payload: dict[str, Any]) -> list[IncomingObservation]:
     updated_from = payload.get("updatedFrom") or payload.get("updated_from") or {}
     if not isinstance(updated_from, dict):
         updated_from = {}
-    state = node.get("state") if isinstance(node.get("state"), dict) else {}
+    state: dict[str, Any] = {}
+    nested_state = node.get("state")
+    if isinstance(nested_state, dict):
+        state = nested_state
     status = str(state.get("name") or node.get("status") or "")
     actor = _actor(payload, node)
     changed = set(updated_from)
