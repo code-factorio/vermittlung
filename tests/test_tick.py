@@ -6,9 +6,16 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import FakeAdapter, FixedClassifier, make_deps, make_obs
+from tests.conftest import (
+    FakeAdapter,
+    FakeRohrpost,
+    FixedClassifier,
+    RecordingDispatcher,
+    make_deps,
+    make_obs,
+)
 from vermittlung.db import TickLock
-from vermittlung.exceptions import TickLockedError
+from vermittlung.exceptions import TickLockedError, TransientEffectError
 from vermittlung.ingest import ingest_adapter
 from vermittlung.models import Kind
 from vermittlung.store import Store
@@ -112,6 +119,36 @@ def test_iteration_cap_trips_on_nth_observe_classify_round(store: Store, setting
     run_tick(deps)
 
     assert "iteration_cap" in settings.escalation_path.read_text(encoding="utf-8")
+
+
+def test_ticket_lookup_failure_does_not_redispatch_runner(store: Store, settings) -> None:
+    class UnavailableRohrpost(FakeRohrpost):
+        def show(self, ticket_id: str):
+            raise TransientEffectError("rp unavailable")
+
+    adapter = FakeAdapter(
+        "github",
+        polled=[
+            make_obs(
+                external_id="answer:lookup-failure",
+                case_key="pr:lookup-failure",
+                subject="FAC-ffffff",
+            )
+        ],
+    )
+    dispatcher = RecordingDispatcher()
+    deps = make_deps(
+        store,
+        settings,
+        adapter=adapter,
+        classifier=FixedClassifier(kind=Kind.ANSWER),
+        rohrpost=UnavailableRohrpost(),
+        dispatcher=dispatcher,
+    )
+
+    run_tick(deps)
+
+    assert dispatcher.runners == []
 
 
 def test_pending_stragglers_drain_on_next_tick(store: Store, settings) -> None:
