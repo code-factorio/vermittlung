@@ -360,6 +360,8 @@ Deterministic. Plain code, keyed on kind, with subject as the second axis.
 
 ```python
 def route(c: Classification) -> list[Effect]:
+    if c.kind == "noise":
+        return []
     if c.kind in ("question", "unclear"):
         return [escalate(c)]
     if c.kind in ("new_work", "change_request"):
@@ -374,8 +376,9 @@ def route(c: Classification) -> list[Effect]:
 ```
 
 **Subject is not a footnote.** Four kinds cannot produce an effect without knowing which
-ticket they concern. A subject-less case escalates — cheap, and a persistent stream of
-them is telling you an adapter's subject resolution is broken.
+ticket they concern. Noise produces no effect regardless of whether a subject was resolved;
+other subject-less cases escalate — cheap, and a persistent stream of them is telling you an
+adapter's subject resolution is broken.
 
 **`fact` needs a mapping table, not a branch.** CI red → nothing (a failed build is not a
 ticket status); PR merged → `review`; remote field changed → the mapped field. Config

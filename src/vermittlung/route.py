@@ -33,6 +33,8 @@ def route(
     """Map a classification onto effects. The iteration cap overrides the table."""
     if escalation_count >= iteration_cap:
         return [escalate(classification, reason="iteration_cap")]
+    if classification.kind == Kind.NOISE:
+        return []
     if classification.kind in (Kind.QUESTION, Kind.UNCLEAR):
         return [escalate(classification)]
     if classification.kind in (Kind.NEW_WORK, Kind.CHANGE_REQUEST):
