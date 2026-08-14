@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 from contextlib import nullcontext
 from typing import Literal, Protocol
 
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict
 
 from vermittlung.models import ClassificationDraft, ClassifierInput, Kind
 
 PROMPT_VERSION = "prompt:v1"
 SCHEMA_VERSION = "schema:v1"
+MAX_CLASSIFICATION_ATTEMPTS = 2
+
+log = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = """You classify a case: a group of observations that must be judged together.
 
@@ -35,6 +39,8 @@ Record what the case is. Prefer unclear over a guess.
 class ClassificationOutput(BaseModel):
     """Structured classifier output. Seven-value enum, no routing fields."""
 
+    model_config = ConfigDict(extra="forbid")
+
     kind: Literal[
         "noise",
         "fact",
@@ -44,8 +50,8 @@ class ClassificationOutput(BaseModel):
         "new_work",
         "unclear",
     ]
-    subject: str | None = None
-    reasoning: str = Field(default="")
+    subject: str | None
+    reasoning: str
 
 
 class Classifier(Protocol):
@@ -92,30 +98,58 @@ class StructuredOutputClassifier:
         with (
             nullcontext(self._client) if self._client is not None else httpx.Client(timeout=60.0)
         ) as client:
-            response = client.post(
-                f"{self.base_url}/chat/completions",
-                headers=self._headers,
-                json={
-                    "model": self.model,
-                    "messages": [
-                        {"role": "system", "content": SYSTEM_PROMPT},
-                        {"role": "user", "content": assembled.assembled},
-                    ],
-                    "response_format": {"type": "json_object"},
-                },
-            )
-            response.raise_for_status()
-            body = response.json()
-        choice = body["choices"][0]
-        content = choice["message"]["content"]
-        parsed = ClassificationOutput.model_validate_json(content)
-        served_by = str(body.get("model") or self.model)
+            for attempt in range(1, MAX_CLASSIFICATION_ATTEMPTS + 1):
+                try:
+                    response = client.post(
+                        f"{self.base_url}/chat/completions",
+                        headers=self._headers,
+                        json={
+                            "model": self.model,
+                            "messages": [
+                                {"role": "system", "content": SYSTEM_PROMPT},
+                                {"role": "user", "content": assembled.assembled},
+                            ],
+                            "response_format": {
+                                "type": "json_schema",
+                                "json_schema": {
+                                    "name": "classification",
+                                    "strict": True,
+                                    "schema": ClassificationOutput.model_json_schema(),
+                                },
+                            },
+                        },
+                    )
+                    response.raise_for_status()
+                    body = response.json()
+                    choice = body["choices"][0]
+                    content = choice["message"]["content"]
+                    parsed = ClassificationOutput.model_validate_json(content)
+                except Exception as exc:
+                    log.warning(
+                        "classifier attempt %s/%s failed for case %s: %s: %s",
+                        attempt,
+                        MAX_CLASSIFICATION_ATTEMPTS,
+                        assembled.case_key,
+                        type(exc).__name__,
+                        exc,
+                    )
+                    continue
+                served_by = str(body.get("model") or self.model)
+                return ClassificationDraft(
+                    kind=Kind(parsed.kind),
+                    subject=parsed.subject or assembled.subject,
+                    reasoning=parsed.reasoning,
+                    classifier_version=self.version,
+                    served_by=served_by,
+                    assembled_input=assembled.assembled,
+                    watermark=assembled.watermark,
+                )
         return ClassificationDraft(
-            kind=Kind(parsed.kind),
-            subject=parsed.subject or assembled.subject,
-            reasoning=parsed.reasoning,
+            kind=Kind.UNCLEAR,
+            subject=assembled.subject,
+            reasoning=f"classifier failed after {MAX_CLASSIFICATION_ATTEMPTS} attempts",
             classifier_version=self.version,
-            served_by=served_by,
+            served_by="unclear",
             assembled_input=assembled.assembled,
             watermark=assembled.watermark,
         )

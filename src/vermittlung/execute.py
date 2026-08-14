@@ -114,4 +114,11 @@ def _escalate_failure(
         "case_id": classification.case_id if classification else None,
         "subject": classification.subject if classification else None,
     }
-    executors.escalator.send(payload)
+    try:
+        executors.escalator.send(payload)
+    except Exception as exc:
+        log.warning(
+            "failure escalation for effect %s failed: %s",
+            effect.id,
+            exc,
+        )

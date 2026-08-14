@@ -24,6 +24,7 @@ from vermittlung.models import (
     ClassifierInput,
     DirtyCase,
     EffectDraft,
+    Kind,
     TicketLookupResult,
     TicketLookupStatus,
 )
@@ -100,7 +101,24 @@ def _triage_case(
         char_budget=deps.settings.assemble_char_budget,
     )
     if holds_prose(observations):
-        draft = deps.classifier.classify(assembled)
+        try:
+            draft = deps.classifier.classify(assembled)
+        except Exception as exc:
+            log.warning(
+                "classifier failed for case %s: %s: %s",
+                item.case.id,
+                type(exc).__name__,
+                exc,
+            )
+            draft = ClassificationDraft(
+                kind=Kind.UNCLEAR,
+                subject=assembled.subject,
+                reasoning=f"classifier failed: {type(exc).__name__}",
+                classifier_version=deps.classifier.version,
+                served_by="unclear",
+                assembled_input=assembled.assembled,
+                watermark=assembled.watermark,
+            )
     else:
         draft = assign_fact(item.case, assembled)
     # Subject on the draft wins when the classifier resolved one; else the case.
@@ -164,7 +182,16 @@ def _maybe_sample(
     rate = deps.settings.gate_sample_rate
     if rate <= 0 or random.random() >= rate:
         return
-    model = deps.classifier.classify(assembled)
+    try:
+        model = deps.classifier.classify(assembled)
+    except Exception as exc:
+        log.warning(
+            "gate audit classifier failed for case %s: %s: %s",
+            item.case.id,
+            type(exc).__name__,
+            exc,
+        )
+        return
     deps.store.add_gate_audit(written.id, model)
 
 
