@@ -198,5 +198,6 @@ def test_webhook_delivery_retries_after_normalization_failure(store: Store) -> N
 
     assert ingest_adapter(store, adapter) == 0
     assert ingest_adapter(store, adapter) == 1
+    assert ingest_adapter(store, adapter) == 0
     assert len(adapter.receive_calls) == 2
     assert len(store.select_dirty(limit=10)) == 1

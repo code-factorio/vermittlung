@@ -64,6 +64,14 @@ class IncomingObservation:
 
 
 @dataclass(frozen=True, slots=True)
+class QueuedDelivery:
+    """A persisted webhook body awaiting successful normalization and ingest."""
+
+    id: int
+    payload: bytes
+
+
+@dataclass(frozen=True, slots=True)
 class Observation:
     id: int
     case_id: int

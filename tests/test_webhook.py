@@ -50,9 +50,9 @@ def test_github_delivery_queues(settings: Settings) -> None:
         )
         assert status == 202
         ident = json.loads(payload)["id"]
-    queued = Store(settings.database).drain_deliveries("github")
+    queued = Store(settings.database).pending_deliveries("github")
     assert len(queued) == 1
-    wrapped = json.loads(queued[0])
+    wrapped = json.loads(queued[0].payload)
     assert wrapped["event"] == "issue_comment"
     assert wrapped["payload"] == {"action": "created"}
     assert ident == 1

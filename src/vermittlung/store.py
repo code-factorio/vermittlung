@@ -25,6 +25,7 @@ from vermittlung.models import (
     Kind,
     LabelOrigin,
     Observation,
+    QueuedDelivery,
 )
 
 
@@ -48,21 +49,26 @@ class Store:
             )
             return int(cur.lastrowid)
 
-    def drain_deliveries(self, source: str) -> list[bytes]:
-        """Return and delete queued webhook bodies for one source."""
-        with closing(self.connect()) as conn, conn:
-            conn.execute("begin immediate")
+    def pending_deliveries(self, source: str) -> list[QueuedDelivery]:
+        """Return webhook bodies awaiting successful normalization and ingest."""
+        with closing(self.connect()) as conn:
             rows = conn.execute(
                 "select id, payload from deliveries where source = ? order by id",
                 (source,),
             ).fetchall()
-            if rows:
-                ids = [row["id"] for row in rows]
-                conn.execute(
-                    f"delete from deliveries where id in ({','.join('?' * len(ids))})",
-                    ids,
-                )
-            return [bytes(row["payload"]) for row in rows]
+            return [
+                QueuedDelivery(id=int(row["id"]), payload=bytes(row["payload"])) for row in rows
+            ]
+
+    def ingest_delivery(
+        self,
+        delivery: QueuedDelivery,
+        incoming: Iterable[IncomingObservation],
+        *,
+        source: str,
+    ) -> int:
+        """Insert normalized observations and acknowledge their delivery atomically."""
+        return self._ingest(incoming, source=source, new_cursor=None, delivery_id=delivery.id)
 
     def cursor(self, source: str) -> str | None:
         with closing(self.connect()) as conn:
@@ -80,6 +86,16 @@ class Store:
         new_cursor: str | None,
     ) -> int:
         """Insert observations, then advance the cursor. That order is load-bearing."""
+        return self._ingest(incoming, source=source, new_cursor=new_cursor)
+
+    def _ingest(
+        self,
+        incoming: Iterable[IncomingObservation],
+        *,
+        source: str,
+        new_cursor: str | None,
+        delivery_id: int | None = None,
+    ) -> int:
         incoming = list(incoming)
         inserted = 0
         with closing(self.connect()) as conn, conn:
@@ -117,6 +133,11 @@ class Store:
                       updated_at = excluded.updated_at
                     """,
                     (source, new_cursor, self.clock()),
+                )
+            if delivery_id is not None:
+                conn.execute(
+                    "delete from deliveries where id = ? and source = ?",
+                    (delivery_id, source),
                 )
             return inserted
 

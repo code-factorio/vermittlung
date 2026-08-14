@@ -22,13 +22,13 @@ def ingest_all(store: Store, adapters: Mapping[str, Adapter]) -> int:
 
 def ingest_adapter(store: Store, adapter: Adapter) -> int:
     queued = 0
-    for delivery in store.drain_deliveries(adapter.name):
+    for delivery in store.pending_deliveries(adapter.name):
         try:
-            observations = adapter.receive(delivery)
+            observations = adapter.receive(delivery.payload)
         except (AdapterError, ValueError) as exc:
-            log.warning("dropping delivery for %s: %s", adapter.name, exc)
+            log.warning("retaining delivery for %s: %s", adapter.name, exc)
             continue
-        queued += store.ingest(observations, source=adapter.name, new_cursor=None)
+        queued += store.ingest_delivery(delivery, observations, source=adapter.name)
 
     cursor = store.cursor(adapter.name)
     try:
