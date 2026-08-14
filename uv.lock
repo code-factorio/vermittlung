@@ -693,6 +693,16 @@ wheels = [
 ]
 
 [[package]]
+name = "pyscn"
+version = "1.29.0"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/97/3e/5f6a19902ec1dca89792dc967706d33bb8b8a72f830e36a2bb3c817c2cfa/pyscn-1.29.0-py3-none-macosx_11_0_arm64.whl", hash = "sha256:c170391a2e482b48a32a1367121656f6e7a54a6c5fff6c6d03d89cf737d93bec", size = 9974943, upload-time = "2026-07-27T15:26:12.718Z" },
+    { url = "https://files.pythonhosted.org/packages/41/dd/61ae8e391db4bf1785089aa7c83fea86f3958ba80d859d6fb39d9464c711/pyscn-1.29.0-py3-none-manylinux_2_17_x86_64.whl", hash = "sha256:2da5ddc38ec9b56fa0d903a94e855381c4856e55920451993083ee387f5cf079", size = 10894888, upload-time = "2026-07-27T15:26:16.76Z" },
+    { url = "https://files.pythonhosted.org/packages/56/13/aac94627f53c885915633b20fcb91800e70363ff3e283a2ee59c0a3fe3dc/pyscn-1.29.0-py3-none-win_amd64.whl", hash = "sha256:a8a0dec163123855d4332888fa506a90d9dac05bed6d12c204cc585b9cff38cf", size = 11347360, upload-time = "2026-07-27T15:26:19.969Z" },
+]
+
+[[package]]
 name = "pytest"
 version = "9.1.1"
 source = { registry = "https://pypi.org/simple" }
@@ -943,6 +953,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "pyright" },
+    { name = "pyscn" },
     { name = "radon" },
     { name = "rohrpost" },
     { name = "ty" },
@@ -966,6 +977,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.11" },
     { name = "pydantic-settings", specifier = ">=2.10" },
     { name = "pyright", specifier = ">=1.1.411" },
+    { name = "pyscn", specifier = ">=1.29.0" },
     { name = "radon", specifier = ">=6.0.1" },
     { name = "rohrpost", git = "https://github.com/code-factorio/rohrpost" },
     { name = "ty", specifier = ">=0.0.71" },
