@@ -95,17 +95,21 @@ class Store:
         new_cursor: str | None,
     ) -> int:
         """Insert observations, then advance the cursor. That order is load-bearing."""
+        incoming = list(incoming)
         conn = self.connect()
         inserted = 0
         try:
             conn.execute("begin immediate")
+            echo_refs = _known_echo_refs(conn, incoming)
             for item in incoming:
                 case_id = _upsert_case(conn, item)
+                echo = item.echo or item.external_id in echo_refs
                 cur = conn.execute(
                     """
                     insert or ignore into observations
-                      (case_id, source, external_id, payload, has_prose, observed_at, ingested_at)
-                    values (?, ?, ?, ?, ?, ?, ?)
+                      (case_id, source, external_id, payload, has_prose,
+                       observed_at, ingested_at, echo)
+                    values (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         case_id,
@@ -115,6 +119,7 @@ class Store:
                         1 if item.has_prose else 0,
                         item.observed_at,
                         self.clock(),
+                        1 if echo else 0,
                     ),
                 )
                 inserted += cur.rowcount
@@ -146,6 +151,7 @@ class Store:
                 select c.id, c.source, c.case_key, c.subject, max(o.id) as watermark
                 from cases c
                 join observations o on o.case_id = c.id
+                where o.echo = 0
                 group by c.id
                 having max(o.id) > coalesce(
                   (select watermark from classifications
@@ -176,7 +182,7 @@ class Store:
             rows = conn.execute(
                 """
                 select id, case_id, source, external_id, payload, has_prose,
-                       observed_at, ingested_at
+                       observed_at, ingested_at, echo
                 from observations
                 where case_id = ? and id <= ?
                 order by id
@@ -472,6 +478,22 @@ class Store:
             conn.close()
 
 
+def _known_echo_refs(
+    conn: sqlite3.Connection,
+    incoming: list[IncomingObservation],
+) -> frozenset[str]:
+    """Match arriving external_ids against refs the source assigned to our effects."""
+    ids = [item.external_id for item in incoming if item.external_id]
+    if not ids:
+        return frozenset()
+    placeholders = ",".join("?" * len(ids))
+    rows = conn.execute(
+        f"select external_ref from effects where external_ref in ({placeholders})",
+        ids,
+    ).fetchall()
+    return frozenset(str(row["external_ref"]) for row in rows if row["external_ref"])
+
+
 def _upsert_case(conn: sqlite3.Connection, item: IncomingObservation) -> int:
     conn.execute(
         """
@@ -500,6 +522,7 @@ def _observation(row: sqlite3.Row) -> Observation:
         has_prose=bool(row["has_prose"]),
         observed_at=row["observed_at"],
         ingested_at=row["ingested_at"],
+        echo=bool(row["echo"]),
     )
 
 

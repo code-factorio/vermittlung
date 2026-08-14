@@ -318,5 +318,35 @@ def test_post_skips_when_marker_present() -> None:
         created_at="t",
     )
     ref = adapter.post(effect)
-    assert ref == "77"
+    assert ref == "issue_comment:77"
     assert not any(call.startswith("POST") for call in calls)
+
+
+def test_post_returns_observation_external_id() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json=[])
+        return httpx.Response(201, json={"id": 42})
+
+    adapter = GitHubAdapter(
+        token="t",
+        repos=["o/r"],
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    from vermittlung.models import Effect, EffectKind, EffectStatus
+
+    effect = Effect(
+        id=1,
+        classification_id=1,
+        kind=EffectKind.POST_BACK,
+        payload=dump_payload({"repo": "o/r", "issue": 4, "body": "hi", "source": "github"}),
+        idempotency_key="abc",
+        external_ref=None,
+        status=EffectStatus.PENDING,
+        attempts=0,
+        created_at="t",
+    )
+    assert adapter.post(effect) == "issue_comment:42"
+    inbound = normalize("issue_comment", _comment_payload(comment_id=42))
+    assert inbound is not None
+    assert inbound.external_id == "issue_comment:42"

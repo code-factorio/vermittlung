@@ -166,6 +166,7 @@ def make_obs(
     has_prose: bool = True,
     observed_at: str = "2026-08-14T00:00:00.000Z",
     subject: str | None = None,
+    echo: bool = False,
 ) -> IncomingObservation:
     return IncomingObservation(
         source=source,
@@ -175,6 +176,7 @@ def make_obs(
         has_prose=has_prose,
         observed_at=observed_at,
         subject=subject,
+        echo=echo,
     )
 
 

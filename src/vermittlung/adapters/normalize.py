@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from vermittlung.models import IncomingObservation
@@ -91,6 +92,7 @@ def incoming(
     has_prose: bool,
     observed_at: str,
     subject: str | None,
+    echo: bool = False,
 ) -> IncomingObservation:
     return IncomingObservation(
         source=source,
@@ -100,4 +102,65 @@ def incoming(
         has_prose=has_prose,
         observed_at=observed_at,
         subject=subject,
+        echo=echo,
     )
+
+
+def cursor_since(cursor: str | None, lookback_seconds: int, now: str) -> str:
+    """Parse a JSON ``{"since": ...}`` cursor, or fall back to lookback from now."""
+    if cursor:
+        try:
+            data = json.loads(cursor)
+            if isinstance(data, dict) and isinstance(data.get("since"), str):
+                return data["since"]
+        except json.JSONDecodeError:
+            return cursor
+        return cursor
+    stamp = datetime.now(tz=UTC) - timedelta(seconds=lookback_seconds)
+    if now:
+        try:
+            current = datetime.fromisoformat(now.replace("Z", "+00:00"))
+            stamp = current - timedelta(seconds=lookback_seconds)
+        except ValueError:
+            pass
+    return stamp.isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def cursor_advance(since: str, observations: list[IncomingObservation]) -> str:
+    latest = since
+    for item in observations:
+        if item.observed_at > latest:
+            latest = item.observed_at
+    return json.dumps({"since": latest}, separators=(",", ":"))
+
+
+def map_remote_status(value: str | None) -> str | None:
+    """Map a tracker status onto a Rohrpost status the bus may write, or None."""
+    if not value:
+        return None
+    return {
+        "review": "review",
+        "in review": "review",
+        "in_review": "review",
+        "waiting": "waiting",
+    }.get(value.casefold())
+
+
+def adf_to_text(body: Any) -> str:
+    """Flatten Jira ADF or a plain string into classifier-facing prose."""
+    if isinstance(body, str):
+        return body
+    if isinstance(body, dict):
+        if isinstance(body.get("text"), str):
+            return body["text"]
+        chunks: list[str] = []
+        content = body.get("content")
+        if isinstance(content, list):
+            for node in content:
+                text = adf_to_text(node)
+                if text:
+                    chunks.append(text)
+        return "\n".join(chunks)
+    if isinstance(body, list):
+        return "\n".join(part for part in (adf_to_text(item) for item in body) if part)
+    return ""

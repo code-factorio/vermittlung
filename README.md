@@ -18,18 +18,22 @@ this code is bound by.
 
 ## Status
 
-Phases 0–2 of the spec, plus the CI adapter and planner dispatch from phase 3.
+Phases 0–4 of the spec. BAML is not in: prompt iteration has not become
+painful, and the classifier seam is still the null option (§12, §13).
 
 | Phase | Contents | Here |
 |---|---|---|
 | **0** | Schema, tick loop, GitHub adapter, gate, null-option classifier, escalation | yes |
 | **1** | Full routing table, Rohrpost writes, runner dispatch | yes |
 | **2** | Corpus replay, escalation-outcome labels, gate sampling audit | yes |
-| **3** | Echo suppression, CI adapter, planner dispatch | CI + planner; echo is still open (§14.1) |
-| **4** | Further sources; BAML if prompt iteration hurts | no |
+| **3** | Echo suppression, CI adapter, planner dispatch | yes |
+| **4** | Further sources (Jira, Linear); BAML if prompt iteration hurts | Jira + Linear; no BAML |
 
 A comment with no model configured still produces a real escalation: the
 fallback classifier assigns `unclear`, and `unclear` routes to escalate.
+
+Echoes — observations produced by the bus's own post-back, or by a configured
+sync actor — are stored and do not dirty their case. See ADR-0005.
 
 ## Requirements
 
@@ -42,6 +46,8 @@ fallback classifier assigns `unclear`, and `unclear` routes to escalate.
 uv sync
 uv run bus tick                 # one pass: ingest, classify dirty, execute
 uv run bus receive --source github < delivery.json
+uv run bus receive --source jira < delivery.json
+uv run bus receive --source linear < delivery.json
 uv run bus serve --listen 127.0.0.1:8080
 uv run bus replay               # feed stored inputs to the current classifier
 uv run bus audit-gate           # gated facts through the model
@@ -117,6 +123,17 @@ All settings are `VERMITTLUNG_*` environment variables.
 | `GITHUB_TOKEN` | — | GitHub API token for the sweep |
 | `GITHUB_REPOS` | — | comma-separated `owner/repo` |
 | `GITHUB_WEBHOOK_SECRET` | — | optional HMAC for `serve --listen` |
+| `GITHUB_ECHO_LOGINS` | — | GitHub logins whose writes are echoes (sync) |
+| `JIRA_BASE_URL` | — | Jira Cloud/Server origin for the sweep and post-back |
+| `JIRA_EMAIL` | — | Jira user for basic auth |
+| `JIRA_TOKEN` | — | Jira API token (basic with email, or bearer alone) |
+| `JIRA_JQL` | — | optional sweep JQL; default is `updated >= cursor` |
+| `JIRA_WEBHOOK_SECRET` | — | optional shared secret for `/webhook/jira` |
+| `JIRA_ECHO_ACCOUNTS` | — | Jira accountIds whose writes are echoes |
+| `LINEAR_API_KEY` | — | Linear API key for the sweep and post-back |
+| `LINEAR_WEBHOOK_SECRET` | — | optional HMAC for `/webhook/linear` |
+| `LINEAR_ECHO_ACTORS` | — | Linear user ids/emails whose writes are echoes |
+| `ECHO_ACTORS` | — | actors treated as echoes on every source |
 | `OPENAI_API_KEY` | — | structured-output classifier; unset → unclear |
 | `CLASSIFIER_MODEL` | `gpt-4o-mini` | requested model (not always `served_by`) |
 | `RP_BIN` | `rp` | Rohrpost binary |

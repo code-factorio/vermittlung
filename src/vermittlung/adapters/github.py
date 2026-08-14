@@ -17,6 +17,7 @@ from vermittlung.adapters.normalize import (
     parse_delivery,
 )
 from vermittlung.clock import Clock, now_ts
+from vermittlung.echo import comment_marker, mark_incoming, marked_body
 from vermittlung.exceptions import AdapterError, PermanentEffectError
 from vermittlung.models import Effect, IncomingObservation
 
@@ -35,6 +36,7 @@ class GitHubAdapter:
         repos: Sequence[str],
         api_url: str = "https://api.github.com",
         lookback_seconds: int = 3600,
+        echo_actors: Sequence[str] = (),
         client: httpx.Client | None = None,
         clock: Clock = now_ts,
     ) -> None:
@@ -42,6 +44,7 @@ class GitHubAdapter:
         self.repos = tuple(repos)
         self.api_url = api_url.rstrip("/")
         self.lookback_seconds = lookback_seconds
+        self.echo_actors = frozenset(a.casefold() for a in echo_actors if a)
         self.clock = clock
         self._client = client
 
@@ -61,12 +64,14 @@ class GitHubAdapter:
             if owns:
                 client.close()
         new_cursor = _advance(since, observations)
-        return observations, new_cursor
+        return [mark_incoming(item, self.echo_actors) for item in observations], new_cursor
 
     def receive(self, delivery: bytes) -> list[IncomingObservation]:
         event, payload = parse_delivery(delivery)
         item = normalize(event, payload)
-        return [item] if item is not None else []
+        if item is None:
+            return []
+        return [mark_incoming(item, self.echo_actors)]
 
     def post(self, effect: Effect) -> str:
         """Post a comment, checking for the idempotency marker first (spec §10)."""
@@ -74,14 +79,14 @@ class GitHubAdapter:
         repo = str(body["repo"])
         issue = int(body["issue"])
         text = str(body["body"])
-        marker = f"<!-- vermittlung:{effect.idempotency_key} -->"
-        marked = f"{marker}\n{text}"
+        marker = comment_marker(effect.idempotency_key)
+        marked = marked_body(text, effect.idempotency_key)
         client = self._client or httpx.Client(timeout=30.0)
         owns = self._client is None
         try:
             existing = self._find_marked_comment(client, repo, issue, marker)
             if existing is not None:
-                return str(existing)
+                return f"issue_comment:{existing}"
             response = client.post(
                 f"{self.api_url}/repos/{repo}/issues/{issue}/comments",
                 headers=self._headers(),
@@ -89,7 +94,8 @@ class GitHubAdapter:
             )
             if response.status_code >= 400:
                 raise PermanentEffectError(f"github post failed: {response.status_code}")
-            return str(response.json().get("id") or "")
+            ident = response.json().get("id")
+            return f"issue_comment:{ident}" if ident is not None else ""
         except httpx.HTTPError as exc:
             raise PermanentEffectError(f"github post failed: {exc}") from exc
         finally:

@@ -6,6 +6,8 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from vermittlung.echo import parse_echo_actors
+
 
 class Settings(BaseSettings):
     """Process configuration. A missing API key selects the unclear classifier."""
@@ -28,6 +30,23 @@ class Settings(BaseSettings):
     github_lookback_seconds: int = 3600
     github_webhook_secret: str | None = None
     github_api_url: str = "https://api.github.com"
+    github_echo_logins: str = ""
+
+    jira_base_url: str = ""
+    jira_email: str | None = None
+    jira_token: str | None = None
+    jira_jql: str = ""
+    jira_lookback_seconds: int = 3600
+    jira_webhook_secret: str | None = None
+    jira_echo_accounts: str = ""
+
+    linear_api_key: str | None = None
+    linear_api_url: str = "https://api.linear.app/graphql"
+    linear_lookback_seconds: int = 3600
+    linear_webhook_secret: str | None = None
+    linear_echo_actors: str = ""
+
+    echo_actors: str = ""
 
     openai_api_key: str | None = None
     classifier_model: str = "gpt-4o-mini"
@@ -48,6 +67,9 @@ class Settings(BaseSettings):
 
     def github_repo_list(self) -> tuple[str, ...]:
         return tuple(item.strip() for item in self.github_repos.split(",") if item.strip())
+
+    def echo_actor_list(self, extra: str = "") -> tuple[str, ...]:
+        return tuple(parse_echo_actors(self.echo_actors, extra))
 
     def lock_path(self) -> Path:
         return Path(str(self.database) + ".tick.lock")
