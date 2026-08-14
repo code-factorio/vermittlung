@@ -69,7 +69,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
 
     receive = sub.add_parser("receive", help="enqueue a webhook delivery from stdin")
-    receive.add_argument("--source", required=True, help="adapter name (github, ci)")
+    receive.add_argument("--source", required=True, help="adapter name (github, ci, jira, linear)")
 
     sub.add_parser("replay", help="replay stored assembled inputs through the current classifier")
     sub.add_parser("audit-gate", help="replay gated fact rows through the classifier")
@@ -192,6 +192,14 @@ def _webhook_server(settings: Settings, host: str, port: int) -> ThreadingHTTPSe
             if source == "github" and not _valid_github_sig(settings, self.headers, body):
                 self.send_error(401, "bad signature")
                 return
+            if source == "jira" and not _valid_shared_secret(
+                settings.jira_webhook_secret, self.headers, body
+            ):
+                self.send_error(401, "bad signature")
+                return
+            if source == "linear" and not _valid_linear_sig(settings, self.headers, body):
+                self.send_error(401, "bad signature")
+                return
             event = self.headers.get("X-GitHub-Event")
             if source == "github" and event:
                 wrapped = json.dumps({"event": event, "payload": json.loads(body)}).encode()
@@ -221,6 +229,10 @@ def _source_from_path(path: str) -> str | None:
         return "github"
     if path.rstrip("/") in {"/webhook/ci", "/ci"}:
         return "ci"
+    if path.rstrip("/") in {"/webhook/jira", "/jira"}:
+        return "jira"
+    if path.rstrip("/") in {"/webhook/linear", "/linear"}:
+        return "linear"
     return None
 
 
@@ -232,3 +244,24 @@ def _valid_github_sig(settings: Settings, headers: Any, body: bytes) -> bool:
     digest = hmac.new(secret.encode(), body, "sha256").hexdigest()
     expected = f"sha256={digest}"
     return hmac.compare_digest(supplied, expected)
+
+
+def _valid_shared_secret(secret: str | None, headers: Any, body: bytes) -> bool:
+    if not secret:
+        return True
+    supplied = str(headers.get("X-Hub-Signature-256") or headers.get("X-Webhook-Secret") or "")
+    if supplied.startswith("sha256="):
+        digest = hmac.new(secret.encode(), body, "sha256").hexdigest()
+        return hmac.compare_digest(supplied, f"sha256={digest}")
+    return hmac.compare_digest(supplied, secret)
+
+
+def _valid_linear_sig(settings: Settings, headers: Any, body: bytes) -> bool:
+    secret = settings.linear_webhook_secret
+    if not secret:
+        return True
+    supplied = str(headers.get("Linear-Signature") or headers.get("X-Hub-Signature-256") or "")
+    digest = hmac.new(secret.encode(), body, "sha256").hexdigest()
+    if supplied.startswith("sha256="):
+        return hmac.compare_digest(supplied, f"sha256={digest}")
+    return hmac.compare_digest(supplied, digest)

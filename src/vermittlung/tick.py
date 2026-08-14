@@ -183,6 +183,8 @@ def build_deps(
     """Wire production dependencies from settings. Tests pass fakes instead."""
     from vermittlung.adapters.ci import CIAdapter
     from vermittlung.adapters.github import GitHubAdapter
+    from vermittlung.adapters.jira import JiraAdapter
+    from vermittlung.adapters.linear import LinearAdapter
     from vermittlung.classify import build_classifier
     from vermittlung.dispatch import ProcessDispatcher
 
@@ -194,8 +196,24 @@ def build_deps(
                 repos=settings.github_repo_list(),
                 api_url=settings.github_api_url,
                 lookback_seconds=settings.github_lookback_seconds,
+                echo_actors=settings.echo_actor_list(settings.github_echo_logins),
             ),
             "ci": CIAdapter(),
+            "jira": JiraAdapter(
+                base_url=settings.jira_base_url,
+                email=settings.jira_email,
+                token=settings.jira_token,
+                jql=settings.jira_jql,
+                lookback_seconds=settings.jira_lookback_seconds,
+                echo_actors=settings.echo_actor_list(settings.jira_echo_accounts),
+            ),
+            "linear": LinearAdapter(
+                api_key=settings.linear_api_key,
+                api_url=settings.linear_api_url,
+                lookback_seconds=settings.linear_lookback_seconds,
+                echo_actors=settings.echo_actor_list(settings.linear_echo_actors),
+                webhook_secret=settings.linear_webhook_secret,
+            ),
         }
     if classifier is None:
         classifier = build_classifier(

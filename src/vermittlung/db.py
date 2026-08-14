@@ -31,6 +31,7 @@ create table if not exists observations (
   has_prose     integer not null,
   observed_at   text not null,
   ingested_at   text not null,
+  echo          integer not null default 0,
   unique (source, external_id)
 );
 
@@ -94,6 +95,7 @@ create table if not exists gate_audits (
 create index if not exists observations_case_id on observations(case_id);
 create index if not exists classifications_case_id on classifications(case_id);
 create index if not exists effects_status on effects(status);
+create index if not exists effects_external_ref on effects(external_ref);
 create index if not exists deliveries_source on deliveries(source);
 """
 
@@ -111,6 +113,14 @@ def connect(path: Path) -> sqlite3.Connection:
 
 def init_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    _migrate(conn)
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Additive columns for databases created before echo suppression."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(observations)")}
+    if "echo" not in columns:
+        conn.execute("alter table observations add column echo integer not null default 0")
 
 
 class TickLock:

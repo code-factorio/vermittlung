@@ -485,8 +485,8 @@ was selected or the improvement you read will not be real.
 | **0** | Schema, tick loop, one adapter (GitHub), gate, null-option classifier, escalation only | A real comment produces a real escalation |
 | **1** | Full routing table, Rohrpost writes, runner dispatch | A case moves a ticket without a human |
 | **2** | Corpus replay harness, escalation-outcome labels, gate sampling audit | A classifier change can be argued for with numbers |
-| **3** | Echo suppression, second adapter (CI), planner dispatch | |
-| **4** | Further sources; BAML if prompt iteration has become painful | |
+| **3** | Echo suppression, second adapter (CI), planner dispatch | Own comments and sync writes do not re-triage; a CI case reclassifies red→green; `new_work` launches the planner |
+| **4** | Further sources; BAML if prompt iteration has become painful | A Jira comment and a Linear comment produce the same kind of case a GitHub comment does. BAML stays out until editing the prompt actually hurts. |
 
 Phase 0 exists to produce real cases. Every open question below is answerable with a
 hundred of them and unanswerable without.
@@ -495,17 +495,19 @@ hundred of them and unanswerable without.
 
 ## 14. Open questions
 
-Deliberately unresolved. Two are load-bearing; the rest are cheap to get wrong.
+Deliberately unresolved. Two of the original load-bearing questions are closed
+in ADR-0005; the rest are cheap to get wrong.
 
-1. **Echo suppression has no design.** `external_ref` is a hook, not a mechanism. What
-   correlates an executed effect with the observation it produces, and does it live in
-   the adapter or the core? **Load-bearing.**
-2. **Rohrpost sync and the GitHub adapter collide.** Rohrpost's §8 sync talks to GitHub
-   and Jira with its own credentials and its own shadow base. When it pushes a status to
-   Jira, the bus observes an inbound change no effect of its own produced — an echo by
-   every practical definition and none of the structural ones. Either the bus learns to
-   recognise sync's writes, or the two stop both owning a source. This is a boundary
-   error, not a missing feature. **Load-bearing.**
+1. **Echo suppression.** Correlation is identity, not author (ADR-0005). The
+   adapter marks a payload that carries `<!-- vermittlung:{key} -->` or a
+   configured sync actor. `Adapter.post` returns `external_ref` in the same
+   form as `external_id`. The core also matches those keys at ingest, stores
+   `observations.echo`, and excludes echo rows from the dirty select. **Closed.**
+2. **Rohrpost sync and the GitHub adapter collide.** Sync writes are echoes
+   with none of the bus's `external_ref`s. They are recognised by the same
+   echo-actor set as the bus bot — a deployment fact, not a source fact.
+   The two can both talk to a tracker; the bus will not re-triage sync's
+   writes. **Closed.**
 3. **Where do corpus labels come from?** Capturing escalation outcomes is the cheapest
    proposal and is untested. Without labels the corpus is replayable but not scoreable.
 4. **Escalation is undefined concretely.** Channel, payload, what "resolved" means, and

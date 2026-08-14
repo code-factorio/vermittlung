@@ -60,6 +60,7 @@ class IncomingObservation:
     has_prose: bool
     observed_at: str
     subject: str | None = None
+    echo: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +73,7 @@ class Observation:
     has_prose: bool
     observed_at: str
     ingested_at: str
+    echo: bool = False
 
 
 @dataclass(frozen=True, slots=True)

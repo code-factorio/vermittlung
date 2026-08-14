@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from tests.conftest import make_obs
-from vermittlung.cli import main
+from vermittlung.cli import _source_from_path, main
 from vermittlung.models import ClassificationDraft, Kind
 from vermittlung.store import Store
 
@@ -67,3 +67,10 @@ def test_label_and_replay(tmp_path: Path, monkeypatch, capsys) -> None:
 def test_help(capsys) -> None:
     assert main([]) == 0
     assert "tick" in capsys.readouterr().out
+
+
+def test_webhook_paths() -> None:
+    assert _source_from_path("/webhook/github") == "github"
+    assert _source_from_path("/jira") == "jira"
+    assert _source_from_path("/webhook/linear") == "linear"
+    assert _source_from_path("/nope") is None

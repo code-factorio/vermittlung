@@ -57,6 +57,7 @@ def _record(obs: Observation) -> dict[str, Any]:
     except json.JSONDecodeError:
         payload = obs.payload
     return {
+        "echo": obs.echo,
         "external_id": obs.external_id,
         "has_prose": obs.has_prose,
         "id": obs.id,
