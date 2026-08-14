@@ -33,7 +33,7 @@ Repository = "https://github.com/code-factorio/vermittlung"
 Issues = "https://github.com/code-factorio/vermittlung/issues"
 
 [project.scripts]
-bus = "vermittlung.cli:main"
+bus = "vermittlung.cli:app"
 
 [build-system]
 requires = ["uv_build>=0.9.26,<0.10.0"]

@@ -1,88 +1,120 @@
-"""The ``bus`` command. argparse adapter over the tick, receive, replay, and label seams."""
+"""The ``bus`` command. Typer adapter over the tick, receive, replay, and label seams."""
 
 from __future__ import annotations
 
-import argparse
 import hmac
 import json
 import logging
 import sys
 import time
-from collections.abc import Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
+from typing import Annotated, Any
+
+import typer
 
 from vermittlung import __version__
 from vermittlung.config import Settings, load_settings
-from vermittlung.corpus import audit_gate, replay, report_lines
+from vermittlung.corpus import audit_gate as run_audit_gate
+from vermittlung.corpus import replay as run_replay
+from vermittlung.corpus import report_lines
 from vermittlung.models import Kind, LabelOrigin
 from vermittlung.tick import TickDeps, build_deps, run_tick
 
 log = logging.getLogger(__name__)
 
+app = typer.Typer(
+    name="bus",
+    help="Vermittlung — the bus. Watches sources, judges cases, fires effects.",
+    add_completion=False,
+    pretty_exceptions_enable=False,
+)
 
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = _build_parser()
-    args = parser.parse_args(argv)
+
+def _version_callback(value: bool) -> None:
+    if value:
+        typer.echo(f"vermittlung {__version__}")
+        raise typer.Exit()
+
+
+@app.callback(invoke_without_command=True)
+def _root(
+    ctx: typer.Context,
+    verbose: Annotated[bool, typer.Option("-v", "--verbose")] = False,
+    _version: Annotated[
+        bool,
+        typer.Option("--version", callback=_version_callback, is_eager=True),
+    ] = False,
+) -> None:
     logging.basicConfig(
-        level=logging.DEBUG if getattr(args, "verbose", False) else logging.INFO,
+        level=logging.DEBUG if verbose else logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
-    if args.command is None:
-        parser.print_help()
-        return 0
-    settings = load_settings()
-    handlers = {
-        "tick": lambda: cmd_tick(settings),
-        "serve": lambda: cmd_serve(settings, listen=args.listen),
-        "receive": lambda: cmd_receive(settings, source=args.source),
-        "replay": lambda: _print_report(settings, replay),
-        "audit-gate": lambda: _print_report(settings, audit_gate),
-        "label": lambda: cmd_label(
-            settings,
-            classification_id=args.classification_id,
-            kind=args.kind,
-            origin=args.origin,
-            vocabulary=args.vocabulary,
-        ),
-    }
-    return handlers[args.command]()
+    if ctx.invoked_subcommand is None:
+        typer.echo(ctx.get_help())
+        raise typer.Exit()
 
 
-def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="bus",
-        description="Vermittlung — the bus. Watches sources, judges cases, fires effects.",
+@app.command()
+def tick() -> None:
+    """One complete pass: ingest, classify dirty, execute."""
+    cmd_tick(load_settings())
+
+
+@app.command()
+def serve(
+    listen: Annotated[
+        str | None,
+        typer.Option(help="bind host:port for webhook deliveries (e.g. 127.0.0.1:8080)"),
+    ] = None,
+) -> None:
+    """Run ticks on an interval; optionally listen for webhooks."""
+    cmd_serve(load_settings(), listen=listen)
+
+
+@app.command()
+def receive(
+    source: Annotated[
+        str,
+        typer.Option(help="adapter name (github, ci, jira, linear)"),
+    ],
+) -> None:
+    """Enqueue a webhook delivery from stdin."""
+    _fail(cmd_receive(load_settings(), source=source))
+
+
+@app.command()
+def replay() -> None:
+    """Replay stored assembled inputs through the current classifier."""
+    _print_report(load_settings(), run_replay)
+
+
+@app.command("audit-gate")
+def audit_gate() -> None:
+    """Replay gated fact rows through the classifier."""
+    _print_report(load_settings(), run_audit_gate)
+
+
+@app.command()
+def label(
+    classification_id: int,
+    kind: Annotated[Kind, typer.Option()],
+    origin: Annotated[LabelOrigin, typer.Option()],
+    vocabulary: Annotated[str, typer.Option()] = "v1",
+) -> None:
+    """Attach a corpus label to a classification."""
+    _fail(
+        cmd_label(
+            load_settings(),
+            classification_id=classification_id,
+            kind=kind,
+            origin=origin,
+            vocabulary=vocabulary,
+        )
     )
-    parser.add_argument("--version", action="version", version=f"vermittlung {__version__}")
-    parser.add_argument("-v", "--verbose", action="store_true")
-    sub = parser.add_subparsers(dest="command", metavar="<command>")
 
-    sub.add_parser("tick", help="one complete pass: ingest, classify dirty, execute")
 
-    serve = sub.add_parser("serve", help="run ticks on an interval; optionally listen for webhooks")
-    serve.add_argument(
-        "--listen",
-        default=None,
-        help="bind host:port for webhook deliveries (e.g. 127.0.0.1:8080)",
-    )
-
-    receive = sub.add_parser("receive", help="enqueue a webhook delivery from stdin")
-    receive.add_argument("--source", required=True, help="adapter name (github, ci, jira, linear)")
-
-    sub.add_parser("replay", help="replay stored assembled inputs through the current classifier")
-    sub.add_parser("audit-gate", help="replay gated fact rows through the classifier")
-
-    label = sub.add_parser("label", help="attach a corpus label to a classification")
-    label.add_argument("classification_id", type=int)
-    label.add_argument("--kind", required=True, choices=[k.value for k in Kind])
-    label.add_argument(
-        "--origin",
-        required=True,
-        choices=[o.value for o in LabelOrigin],
-    )
-    label.add_argument("--vocabulary", default="v1")
-    return parser
+def main() -> None:
+    app()
 
 
 def cmd_tick(settings: Settings) -> int:
@@ -134,8 +166,8 @@ def cmd_label(
     settings: Settings,
     *,
     classification_id: int,
-    kind: str,
-    origin: str,
+    kind: Kind,
+    origin: LabelOrigin,
     vocabulary: str,
 ) -> int:
     deps = build_deps(settings)
@@ -145,12 +177,17 @@ def cmd_label(
         return 1
     deps.store.add_label(
         classification_id,
-        Kind(kind),
-        LabelOrigin(origin),
+        kind,
+        origin,
         vocabulary=vocabulary,
     )
     print(f"labelled {classification_id} {kind} ({origin})")
     return 0
+
+
+def _fail(code: int) -> None:
+    if code:
+        raise typer.Exit(code)
 
 
 def _webhook_server(settings: Settings, host: str, port: int) -> ThreadingHTTPServer:
@@ -231,10 +268,9 @@ def _source_from_path(path: str) -> str | None:
     return None
 
 
-def _print_report(settings: Settings, run: Any) -> int:
+def _print_report(settings: Settings, run: Any) -> None:
     deps = build_deps(settings)
     print("\n".join(report_lines(run(deps.store, deps.classifier))))
-    return 0
 
 
 def _valid_hmac(
