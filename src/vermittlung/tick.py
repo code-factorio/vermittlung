@@ -113,7 +113,9 @@ def _triage_case(
             assembled_input=draft.assembled_input,
             watermark=draft.watermark,
         )
-    count = deps.store.escalation_count(item.case.id)
+    # The draft being routed is this case's next classification, so include it
+    # in the derived count before applying the cap.
+    count = deps.store.escalation_count(item.case.id) + 1
     ticket = _ticket(deps, draft.subject)
     # Route needs a Classification with an id for effect payloads. Use 0 until write.
     provisional = Classification(

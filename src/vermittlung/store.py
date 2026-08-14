@@ -166,26 +166,15 @@ class Store:
             return [_observation(row) for row in rows]
 
     def escalation_count(self, case_id: int) -> int:
-        """Classifications since the case last went clean (spec §3, §9.2)."""
+        """Prior classifications for a case, derived from its append-only history."""
         with closing(self.connect()) as conn:
             row = conn.execute(
                 """
                 select count(*) as n
                 from classifications
                 where case_id = ?
-                  and id > coalesce((
-                    select cl.id from classifications cl
-                    where cl.case_id = ?
-                      and cl.watermark >= coalesce((
-                        select max(o.id) from observations o
-                        where o.case_id = cl.case_id
-                          and o.ingested_at <= cl.created_at
-                      ), 0)
-                    order by cl.id desc
-                    limit 1
-                  ), 0)
                 """,
-                (case_id, case_id),
+                (case_id,),
             ).fetchone()
             return int(row["n"]) if row is not None else 0
 
