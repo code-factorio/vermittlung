@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import os
+import signal
+import subprocess
+import sys
+import time
 from contextlib import closing
 from pathlib import Path
 
@@ -117,3 +122,36 @@ def test_help() -> None:
     result = runner.invoke(app, [])
     assert result.exit_code == 0
     assert "tick" in result.stdout
+
+
+def test_serve_terminates_cleanly_on_sigterm(tmp_path: Path) -> None:
+    database = tmp_path / "serve.db"
+    environment = os.environ | {
+        "PYTHONPATH": "src",
+        "VERMITTLUNG_DATABASE": str(database),
+        "VERMITTLUNG_ESCALATION_PATH": str(tmp_path / "escalations.jsonl"),
+        "VERMITTLUNG_GITHUB_REPOS": "",
+        "VERMITTLUNG_TICK_INTERVAL_SECONDS": "60",
+    }
+    process = subprocess.Popen(
+        [sys.executable, "-c", "from vermittlung.cli import app; app()", "serve"],
+        cwd=Path(__file__).parents[1],
+        env=environment,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        deadline = time.monotonic() + 5
+        while not database.exists() and process.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert database.exists(), process.communicate(timeout=1)
+
+        process.send_signal(signal.SIGTERM)
+        stdout, stderr = process.communicate(timeout=2)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+
+    assert process.returncode == 0, (stdout, stderr)
