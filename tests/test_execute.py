@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
+
 from tests.conftest import FakeAdapter, FakeRohrpost, RecordingDispatcher, make_obs
+from vermittlung.escalate import FileEscalator
 from vermittlung.exceptions import PermanentEffectError, TransientEffectError
-from vermittlung.execute import Executors, execute_pending
+from vermittlung.execute import Executors, execute_pending, fire
 from vermittlung.models import (
     ClassificationDraft,
     EffectDraft,
@@ -112,6 +115,77 @@ def test_permanent_failure_escalates_and_continues(store: Store, settings) -> No
     assert ("dispatch_runner", "failed") in effects
     assert ("rp_comment", "done") in effects
     assert settings.escalation_path.is_file()
+
+
+def test_escalation_retry_after_crash_does_not_repage(store: Store, settings) -> None:
+    _pending(
+        store,
+        [
+            EffectDraft(
+                kind=EffectKind.ESCALATE,
+                payload={"reason": "needs human"},
+                target="FAC-gggggg",
+            )
+        ],
+    )
+    effect = store.pending_effects()[0]
+    executors = Executors(
+        rohrpost=FakeRohrpost(),
+        dispatcher=RecordingDispatcher(),
+        escalator=FileEscalator(settings.escalation_path),
+        adapters={},
+    )
+
+    first_ref = fire(effect, executors)
+    executors.escalator = FileEscalator(settings.escalation_path)
+    execute_pending(store, executors)
+
+    records = [
+        json.loads(line)
+        for line in settings.escalation_path.read_text(encoding="utf-8").splitlines()
+    ]
+    assert records == [
+        {
+            "dedupe_key": effect.idempotency_key,
+            "escalated_at": records[0]["escalated_at"],
+            "external_ref": first_ref,
+            "reason": "needs human",
+        }
+    ]
+    done = store.get_effect(effect.id)
+    assert done is not None
+    assert done.external_ref == first_ref
+
+
+def test_failure_escalation_is_keyed_to_the_failed_effect(store: Store, settings) -> None:
+    _pending(
+        store,
+        [
+            EffectDraft(
+                kind=EffectKind.DISPATCH_RUNNER,
+                payload={"ticket": "FAC-gggggg"},
+                target="FAC-gggggg",
+            )
+        ],
+    )
+    effect = store.pending_effects()[0]
+
+    class BoomDispatcher(RecordingDispatcher):
+        def runner(self, ticket_id: str) -> str:
+            raise PermanentEffectError("no runner")
+
+    execute_pending(
+        store,
+        Executors(
+            rohrpost=FakeRohrpost(),
+            dispatcher=BoomDispatcher(),
+            escalator=FileEscalator(settings.escalation_path),
+            adapters={},
+        ),
+    )
+
+    record = json.loads(settings.escalation_path.read_text(encoding="utf-8"))
+    assert record["dedupe_key"] == f"effect-failure:{effect.idempotency_key}"
 
 
 def test_failed_failure_escalation_does_not_abort_effect_drain(store: Store) -> None:
