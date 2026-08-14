@@ -9,6 +9,7 @@ import pytest
 from tests.conftest import FakeAdapter, FixedClassifier, make_deps, make_obs
 from vermittlung.db import TickLock
 from vermittlung.exceptions import TickLockedError
+from vermittlung.ingest import ingest_adapter
 from vermittlung.models import Kind
 from vermittlung.store import Store
 from vermittlung.tick import run_tick
@@ -180,3 +181,22 @@ def test_webhook_and_poll_share_ingest(store: Store, settings) -> None:
     assert len(rows) == 1
     assert len(adapter.receive_calls) == 1
     assert len(adapter.poll_calls) == 1
+
+
+def test_webhook_delivery_retries_after_normalization_failure(store: Store) -> None:
+    obs = make_obs(external_id="c:retry", case_key="pr:retry", has_prose=True)
+
+    class FailsOnceAdapter(FakeAdapter):
+        def receive(self, delivery: bytes):
+            self.receive_calls.append(delivery)
+            if len(self.receive_calls) == 1:
+                raise ValueError("temporary normalization failure")
+            return [obs]
+
+    adapter = FailsOnceAdapter("github")
+    store.enqueue_delivery("github", b'{"event":"issue_comment"}')
+
+    assert ingest_adapter(store, adapter) == 0
+    assert ingest_adapter(store, adapter) == 1
+    assert len(adapter.receive_calls) == 2
+    assert len(store.select_dirty(limit=10)) == 1
