@@ -25,7 +25,7 @@ painful, and the classifier seam is still the null option (§12, §13).
 |---|---|---|
 | **0** | Schema, tick loop, GitHub adapter, gate, null-option classifier, escalation | yes |
 | **1** | Full routing table, Rohrpost writes, runner dispatch | yes |
-| **2** | Corpus replay, escalation-outcome labels, gate sampling audit | yes |
+| **2** | Corpus replay, escalation-outcome labels, gate sampling audit | partial: manual resolution capture; channel integration open |
 | **3** | Echo suppression, CI adapter, planner dispatch | yes |
 | **4** | Further sources (Jira, Linear); BAML if prompt iteration hurts | Jira + Linear; no BAML |
 
@@ -52,10 +52,18 @@ uv run bus serve --listen 127.0.0.1:8080
 uv run bus replay               # feed stored inputs to the current classifier
 uv run bus audit-gate           # gated facts through the model
 uv run bus label 12 --kind answer --origin human
+uv run bus resolve 12 --kind answer  # outcome of classification 12's escalation
 ```
 
 State lives in `bus.db` (configurable). Escalations append to
 `escalations.jsonl`. Neither is committed.
+
+`bus resolve` is the structured boundary for closing an escalation: it accepts
+only a classification that produced an `escalate` effect and records a label
+with origin `escalation_outcome`. The file channel cannot observe human action,
+so an operator or future channel integration must call it explicitly. The
+spec's questions about the escalation channel and what counts as resolved
+remain open.
 
 ### A comment end to end
 

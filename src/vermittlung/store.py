@@ -374,6 +374,15 @@ class Store:
             ).fetchone()
             return None if row is None else _effect(row)
 
+    def has_effect(self, classification_id: int, kind: EffectKind) -> bool:
+        """Whether routing produced this effect for the classification."""
+        with closing(self.connect()) as conn:
+            row = conn.execute(
+                "select 1 from effects where classification_id = ? and kind = ? limit 1",
+                (classification_id, kind.value),
+            ).fetchone()
+            return row is not None
+
     def get_classification(self, classification_id: int) -> Classification | None:
         with closing(self.connect()) as conn:
             row = conn.execute(

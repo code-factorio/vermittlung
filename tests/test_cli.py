@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from pathlib import Path
 
 from typer.testing import CliRunner
@@ -103,7 +104,7 @@ def test_resolve_records_only_escalation_outcomes(tmp_path: Path, monkeypatch) -
     assert resolved.exit_code == 0
     assert f"resolved escalation {escalated.id} as question" in resolved.stdout
 
-    with store.connect() as conn:
+    with closing(store.connect()) as conn:
         labels = conn.execute(
             "select classification_id, kind, origin, vocabulary from labels order by rowid"
         ).fetchall()

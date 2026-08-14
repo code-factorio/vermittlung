@@ -1,4 +1,4 @@
-"""The ``bus`` command. Typer adapter over the tick, receive, replay, and label seams."""
+"""The ``bus`` command. Typer adapter over the bus's operator seams."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from vermittlung.config import Settings, load_settings
 from vermittlung.corpus import audit_gate as run_audit_gate
 from vermittlung.corpus import replay as run_replay
 from vermittlung.corpus import report_lines
-from vermittlung.models import Kind, LabelOrigin
+from vermittlung.models import EffectKind, Kind, LabelOrigin
 from vermittlung.tick import build_deps, run_tick
 from vermittlung.webhook import start_server
 
@@ -112,6 +112,23 @@ def label(
     )
 
 
+@app.command()
+def resolve(
+    classification_id: int,
+    kind: Annotated[Kind, typer.Option()],
+    vocabulary: Annotated[str, typer.Option()] = "v1",
+) -> None:
+    """Record the structured outcome of an escalation."""
+    _fail(
+        cmd_resolve(
+            load_settings(),
+            classification_id=classification_id,
+            kind=kind,
+            vocabulary=vocabulary,
+        )
+    )
+
+
 def main() -> None:
     app()
 
@@ -182,6 +199,32 @@ def cmd_label(
         vocabulary=vocabulary,
     )
     print(f"labelled {classification_id} {kind} ({origin})")
+    return 0
+
+
+def cmd_resolve(
+    settings: Settings,
+    *,
+    classification_id: int,
+    kind: Kind,
+    vocabulary: str,
+) -> int:
+    """Capture a human resolution only at the existing escalation boundary."""
+    deps = build_deps(settings)
+    row = deps.store.get_classification(classification_id)
+    if row is None:
+        print(f"bus: no classification {classification_id}", file=sys.stderr)
+        return 1
+    if not deps.store.has_effect(classification_id, EffectKind.ESCALATE):
+        print(f"bus: classification {classification_id} has no escalation", file=sys.stderr)
+        return 1
+    deps.store.add_label(
+        classification_id,
+        kind,
+        LabelOrigin.ESCALATION_OUTCOME,
+        vocabulary=vocabulary,
+    )
+    print(f"resolved escalation {classification_id} as {kind}")
     return 0
 
 
