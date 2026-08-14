@@ -149,6 +149,11 @@ Each adapter is polled with its cursor; queued webhook deliveries drain through 
 code path. Webhook and sweep must produce identical observation rows — two code paths
 means two sets of bugs and the sweep will be the one that rots.
 
+Every webhook source has its own required secret and fails closed when that secret is
+unset. Authentication covers the raw body and happens before enqueue. The listener
+requires a declared body length and rejects bodies over its configured limit before
+reading or enqueueing them.
+
 Rows insert with `insert or ignore` on `(source, external_id)`, so overlapping delivery
 costs one row. **Cursors advance only after their observations commit.** The reverse
 ordering loses events on a crash; a stale cursor causes a redundant re-fetch, which the

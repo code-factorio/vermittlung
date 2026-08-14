@@ -42,7 +42,7 @@ def valid_hmac(
     allow_plain: bool = False,
 ) -> bool:
     if not secret:
-        return True
+        return False
     digest = hmac.new(secret.encode(), body, "sha256").hexdigest()
     if prefixed or supplied.startswith("sha256="):
         return hmac.compare_digest(supplied, f"sha256={digest}")
@@ -62,14 +62,43 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         server = self.server
         assert isinstance(server, _Server)
-        length = int(self.headers.get("Content-Length") or 0)
-        body = self.rfile.read(length)
         source = source_from_path(self.path)
         if source is None:
             self.send_error(404, "unknown source")
             return
-        if source == "github" and not valid_hmac(
-            server.settings.github_webhook_secret,
+
+        secret = {
+            "github": server.settings.github_webhook_secret,
+            "ci": server.settings.ci_webhook_secret,
+            "jira": server.settings.jira_webhook_secret,
+            "linear": server.settings.linear_webhook_secret,
+        }[source]
+        if not secret:
+            self.send_error(503, "webhook secret not configured")
+            return
+
+        raw_length = self.headers.get("Content-Length")
+        if raw_length is None:
+            self.send_error(411, "content length required")
+            return
+        try:
+            length = int(raw_length)
+        except ValueError:
+            self.send_error(400, "invalid content length")
+            return
+        if length < 0:
+            self.send_error(400, "invalid content length")
+            return
+        if length > server.settings.webhook_max_body_bytes:
+            self.send_error(413, "request body too large")
+            return
+        body = self.rfile.read(length)
+        if len(body) != length:
+            self.send_error(400, "incomplete request body")
+            return
+
+        if source in {"github", "ci"} and not valid_hmac(
+            secret,
             body,
             self.headers.get("X-Hub-Signature-256") or "",
             prefixed=True,
@@ -77,7 +106,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_error(401, "bad signature")
             return
         if source == "jira" and not valid_hmac(
-            server.settings.jira_webhook_secret,
+            secret,
             body,
             str(
                 self.headers.get("X-Hub-Signature-256")
@@ -89,7 +118,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_error(401, "bad signature")
             return
         if source == "linear" and not valid_hmac(
-            server.settings.linear_webhook_secret,
+            secret,
             body,
             str(
                 self.headers.get("Linear-Signature")

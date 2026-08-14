@@ -128,18 +128,20 @@ All settings are `VERMITTLUNG_*` environment variables.
 | `BATCH_CAP` | `50` | dirty cases per tick |
 | `ITERATION_CAP` | `8` | classifications without going clean |
 | `GATE_SAMPLE_RATE` | `0` | fraction of gated cases also sent to the model |
+| `WEBHOOK_MAX_BODY_BYTES` | `1048576` | maximum accepted webhook body size (1 MiB) |
 | `GITHUB_TOKEN` | — | GitHub API token for the sweep |
 | `GITHUB_REPOS` | — | comma-separated `owner/repo` |
-| `GITHUB_WEBHOOK_SECRET` | — | optional HMAC for `serve --listen` |
+| `GITHUB_WEBHOOK_SECRET` | — | required HMAC secret for `/webhook/github` |
 | `GITHUB_ECHO_LOGINS` | — | GitHub logins whose writes are echoes (sync) |
+| `CI_WEBHOOK_SECRET` | — | required HMAC secret for `/webhook/ci` |
 | `JIRA_BASE_URL` | — | Jira Cloud/Server origin for the sweep and post-back |
 | `JIRA_EMAIL` | — | Jira user for basic auth |
 | `JIRA_TOKEN` | — | Jira API token (basic with email, or bearer alone) |
 | `JIRA_JQL` | — | optional sweep JQL; default is `updated >= cursor` |
-| `JIRA_WEBHOOK_SECRET` | — | optional shared secret for `/webhook/jira` |
+| `JIRA_WEBHOOK_SECRET` | — | required shared secret for `/webhook/jira` |
 | `JIRA_ECHO_ACCOUNTS` | — | Jira accountIds whose writes are echoes |
 | `LINEAR_API_KEY` | — | Linear API key for the sweep and post-back |
-| `LINEAR_WEBHOOK_SECRET` | — | optional HMAC for `/webhook/linear` |
+| `LINEAR_WEBHOOK_SECRET` | — | required HMAC secret for `/webhook/linear` |
 | `LINEAR_ECHO_ACTORS` | — | Linear user ids/emails whose writes are echoes |
 | `ECHO_ACTORS` | — | actors treated as echoes on every source |
 | `OPENAI_API_KEY` | — | structured-output classifier; unset → unclear |
@@ -149,6 +151,13 @@ All settings are `VERMITTLUNG_*` environment variables.
 | `RUNNER_CMD` | — | process launched for runner dispatch |
 | `PLANNER_CMD` | — | process launched for planner dispatch |
 | `ESCALATION_PATH` | `escalations.jsonl` | escalation sink |
+
+All webhook endpoints fail closed when their source secret is unset. GitHub and CI use
+`X-Hub-Signature-256: sha256=<hex HMAC>`; Linear uses `Linear-Signature: <hex HMAC>`
+(with `X-Hub-Signature-256` accepted for compatibility); Jira accepts either
+`X-Webhook-Secret: <shared secret>` or a prefixed SHA-256 HMAC in
+`X-Hub-Signature-256`. The HMAC covers the raw request body. Requests without a
+`Content-Length` receive `411`; bodies over `WEBHOOK_MAX_BODY_BYTES` receive `413`.
 
 ## Development
 

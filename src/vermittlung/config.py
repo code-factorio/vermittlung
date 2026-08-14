@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     gate_sample_rate: float = 0.0
     classifier_concurrency: int = 4
     assemble_char_budget: int = 24_000
+    webhook_max_body_bytes: int = 1_048_576
 
     github_token: str | None = None
     github_repos: str = ""
@@ -31,6 +32,8 @@ class Settings(BaseSettings):
     github_webhook_secret: str | None = None
     github_api_url: str = "https://api.github.com"
     github_echo_logins: str = ""
+
+    ci_webhook_secret: str | None = None
 
     jira_base_url: str = ""
     jira_email: str | None = None
