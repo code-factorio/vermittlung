@@ -80,6 +80,39 @@ def test_rerun_is_idempotent(store: Store, settings) -> None:
     assert len(list(store.iter_classifications())) == 1
 
 
+def test_iteration_cap_trips_on_nth_observe_classify_round(store: Store, settings) -> None:
+    settings = settings.model_copy(update={"iteration_cap": 3})
+    adapter = FakeAdapter("github")
+    deps = make_deps(
+        store,
+        settings,
+        adapter=adapter,
+        classifier=FixedClassifier(kind=Kind.NOISE, subject="FAC-ffffff"),
+    )
+
+    for round_number in range(1, 3):
+        adapter.polled = [
+            make_obs(
+                external_id=f"iteration:{round_number}",
+                case_key="pr:iteration",
+                subject="FAC-ffffff",
+            )
+        ]
+        run_tick(deps)
+        assert not settings.escalation_path.exists()
+
+    adapter.polled = [
+        make_obs(
+            external_id="iteration:3",
+            case_key="pr:iteration",
+            subject="FAC-ffffff",
+        )
+    ]
+    run_tick(deps)
+
+    assert "iteration_cap" in settings.escalation_path.read_text(encoding="utf-8")
+
+
 def test_pending_stragglers_drain_on_next_tick(store: Store, settings) -> None:
     adapter = FakeAdapter(
         "github",
