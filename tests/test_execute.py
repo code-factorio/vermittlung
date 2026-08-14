@@ -114,6 +114,50 @@ def test_permanent_failure_escalates_and_continues(store: Store, settings) -> No
     assert settings.escalation_path.is_file()
 
 
+def test_failed_failure_escalation_does_not_abort_effect_drain(store: Store) -> None:
+    _pending(
+        store,
+        [
+            EffectDraft(
+                kind=EffectKind.DISPATCH_RUNNER, payload={"ticket": "FAC-gggggg"}, target="a"
+            ),
+            EffectDraft(
+                kind=EffectKind.RP_COMMENT,
+                payload={"ticket": "FAC-gggggg", "text": "still drain me"},
+                target="b",
+            ),
+        ],
+    )
+
+    class BoomDispatcher(RecordingDispatcher):
+        def runner(self, ticket_id: str) -> str:
+            raise PermanentEffectError("no runner")
+
+    class UnavailableEscalator:
+        def send(self, payload: dict[str, object]) -> str:
+            raise RuntimeError("escalation channel unavailable")
+
+    rp = FakeRohrpost()
+    execute_pending(
+        store,
+        Executors(
+            rohrpost=rp,
+            dispatcher=BoomDispatcher(),
+            escalator=UnavailableEscalator(),  # type: ignore[arg-type]
+            adapters={},
+        ),
+    )
+
+    conn = store.connect()
+    rows = conn.execute("select kind, status from effects order by id").fetchall()
+    conn.close()
+    assert [(row["kind"], row["status"]) for row in rows] == [
+        ("dispatch_runner", "failed"),
+        ("rp_comment", "done"),
+    ]
+    assert rp.comments == [("FAC-gggggg", "still drain me")]
+
+
 def test_transient_failure_stays_pending(store: Store, settings) -> None:
     _pending(
         store,

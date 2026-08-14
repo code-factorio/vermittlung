@@ -17,7 +17,7 @@ from tests.conftest import (
 from vermittlung.db import TickLock
 from vermittlung.exceptions import TickLockedError, TransientEffectError
 from vermittlung.ingest import ingest_adapter
-from vermittlung.models import Kind
+from vermittlung.models import ClassificationDraft, ClassifierInput, Kind
 from vermittlung.store import Store
 from vermittlung.tick import run_tick
 
@@ -47,6 +47,48 @@ def test_comment_produces_escalation(store: Store, settings, tmp_path: Path) -> 
     assert "unclear" in text
     assert store.select_dirty(limit=10) == []
     assert store.pending_effects() == []
+
+
+def test_classifier_failure_isolated_per_case_and_effects_still_execute(
+    store: Store, settings
+) -> None:
+    class SelectivelyFailingClassifier:
+        version = "selective:v1"
+
+        def classify(self, assembled: ClassifierInput) -> ClassificationDraft:
+            if assembled.case_key == "pr:bad":
+                raise ValueError("malformed model response")
+            return ClassificationDraft(
+                kind=Kind.NOISE,
+                subject=assembled.subject,
+                reasoning="irrelevant",
+                classifier_version=self.version,
+                served_by="selective-model",
+                assembled_input=assembled.assembled,
+                watermark=assembled.watermark,
+            )
+
+    settings = settings.model_copy(update={"classifier_concurrency": 2})
+    adapter = FakeAdapter(
+        "github",
+        polled=[
+            make_obs(external_id="bad", case_key="pr:bad", has_prose=True),
+            make_obs(external_id="good", case_key="pr:good", has_prose=True),
+        ],
+    )
+    deps = make_deps(store, settings, adapter=adapter, classifier=SelectivelyFailingClassifier())
+
+    result = run_tick(deps)
+
+    rows = list(store.iter_classifications())
+    assert result.classified == 2
+    assert {row.kind for row in rows} == {Kind.NOISE, Kind.UNCLEAR}
+    failed = next(row for row in rows if row.kind is Kind.UNCLEAR)
+    assert failed.classifier_version == "selective:v1"
+    assert failed.served_by == "unclear"
+    assert failed.reasoning == "classifier failed: ValueError"
+    assert store.pending_effects() == []
+    assert "classifier failed: ValueError" in settings.escalation_path.read_text(encoding="utf-8")
 
 
 def test_fact_skips_classifier(store: Store, settings) -> None:
